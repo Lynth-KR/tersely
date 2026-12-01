@@ -372,18 +372,14 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def cmd_rules(args: argparse.Namespace) -> int:
-    """Prints each rule with its severity and description.
-    In a repository, the severity is the one that its configuration gives."""
+    """Prints each rule with the severity that the configuration of the project gives, and its description."""
     from tersely.comments.rules import RULES, VALE_RULES, default_severity
 
-    severity: dict[str, str] = {}
-    root = config.git_root()
-    if root is not None:
-        try:
-            severity = config.load_config(root).severity
-        except ValueError as err:
-            print(f"error: {err}", file=sys.stderr)
-            return 2
+    try:
+        severity = repository_config().severity
+    except ValueError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
     for rule, description in sorted({**RULES, **VALE_RULES}.items()):
         default = default_severity(rule)
         shown = severity.get(rule, default)
@@ -535,10 +531,9 @@ def clean_commit_message(raw: str, extra_trailers: frozenset[str] = frozenset())
 
 
 def repository_config() -> config.Config:
-    """Returns the configuration at the repository root, or the defaults outside a repository.
+    """Returns the configuration of the project (`config.project_root`).
     Raise ValueError if the configuration is invalid."""
-    root = config.git_root()
-    return config.Config() if root is None else config.load_config(root)
+    return config.load_config(config.project_root())
 
 
 def cmd_check_msg(args: argparse.Namespace) -> int:
@@ -596,13 +591,18 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_check = sub.add_parser("check", help="Check the comments of code files and the Markdown files.")
-    p_check.add_argument("paths", nargs="*", help="Files or folders to check (default: the repository).")
+    p_check.add_argument(
+        "paths", nargs="*", help="Files or folders to check, or - for standard input (default: the current folder)."
+    )
     p_check.add_argument("--diff", action="store_true", help="Check only the lines that the working tree changes.")
     p_check.add_argument("--base", metavar="REV", help="Check only the lines changed since the merge base with REV.")
     p_check.add_argument(
         "--exclude", action="append", default=[], metavar="GLOB", help="Skip the files that GLOB names."
     )
     p_check.add_argument("--no-vale", action="store_true", help="Run the structural checks only, not Vale.")
+    p_check.add_argument(
+        "--stdin-filename", metavar="PATH", help="With the path -, check standard input as the file PATH."
+    )
     p_check.add_argument(
         "--hook", nargs="?", const="claude", choices=["claude", "generic"], help="Report the errors to an agent hook."
     )

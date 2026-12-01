@@ -797,8 +797,8 @@ class ValeSetupTests(unittest.TestCase):
             os.chdir(root)
             self.addCleanup(os.chdir, here)
             exclude = ["*LICENSE*"]
-            self.assertEqual(sorted(check.targets(root, [], exclude)), ["README.md", "docs/guide.md"])
-            self.assertEqual(sorted(check.targets(root, ["docs"], exclude)), ["docs/guide.md"])
+            self.assertEqual(sorted(check.targets(root, True, [], exclude)), ["README.md", "docs/guide.md"])
+            self.assertEqual(sorted(check.targets(root, True, ["docs"], exclude)), ["docs/guide.md"])
 
     def test_install_rules_keeps_an_equal_copy_and_replaces_a_stale_one(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -932,14 +932,16 @@ class LintCommentsCommandTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertEqual(proc.stdout + proc.stderr, "")
 
-    def test_outside_git_repository_without_hook_is_an_error(self) -> None:
+    def test_outside_git_repository_without_a_path_checks_the_current_folder(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             ceiling = {"GIT_CEILING_DIRECTORIES": str(Path(tmp).resolve().parent)}
-            for argv in ((), (), ("x.py")):
-                with self.subTest(argv=argv):
-                    proc = run_check(tmp, *argv, env_extra=ceiling)
-                    self.assertEqual(proc.returncode, 2, proc.stderr)
-                    self.assertEqual(proc.stderr.strip(), "error: not a git repository")
+            proc = run_check(tmp, env_extra=ceiling)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stderr.strip(), "note: no file to check")
+            (Path(tmp) / "bad.py").write_text("# This should trigger.\nx = 1\n", encoding="utf-8")
+            proc = run_check(tmp, env_extra=ceiling)
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            self.assertIn("bad.py:1:1: error: [Modals]", proc.stdout)
 
     def test_hook_config_error_is_a_finding_with_loop_guard(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -960,18 +962,14 @@ class LintCommentsCommandTests(unittest.TestCase):
                 self.assertIn("must be a table", proc.stderr)
                 self.assertNotIn("Traceback", proc.stderr)
 
-    def test_a_path_outside_or_without_a_file_is_an_error(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as other:
+    def test_a_path_without_a_file_is_an_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
             self.make_repo(tmp, None)
             (Path(tmp) / "notes.md").write_text("# Notes\n", encoding="utf-8")
-            (Path(other) / "x.py").write_text("x = 1\n", encoding="utf-8")
             subprocess.run(["git", "-C", tmp, "add", "notes.md"], check=True)
-            for target in (str(Path(other) / "x.py"), "missing.py"):
-                with self.subTest(target=target):
-                    proc = run_check(tmp, target)
-                    self.assertEqual(proc.returncode, 2, proc.stderr)
-                    self.assertTrue(proc.stderr.startswith("error: "), proc.stderr)
-                    self.assertIn(target, proc.stderr)
+            proc = run_check(tmp, "missing.py")
+            self.assertEqual(proc.returncode, 2, proc.stderr)
+            self.assertEqual(proc.stderr.strip(), "error: missing.py does not exist")
             proc = run_check(tmp, "notes.md")
             self.assertEqual(proc.returncode, 0, proc.stderr)
 
@@ -1239,6 +1237,215 @@ class LintCommentsCommandTests(unittest.TestCase):
             proc = run_cli(tmp, "rules")
             self.assertEqual(proc.returncode, 2, proc.stderr)
             self.assertIn("severity", proc.stderr)
+
+
+class FileSelectionTests(unittest.TestCase):
+    BAD = "# This should trigger.\nx = 1\n"
+
+    def outside(self, tmp: str) -> dict[str, str]:
+        return {"GIT_CEILING_DIRECTORIES": str(Path(tmp).resolve().parent)}
+
+    def repo(self, tmp: str, files: dict[str, str]) -> None:
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        self.files(tmp, files)
+
+    def files(self, tmp: str, files: dict[str, str]) -> None:
+        for name, text in files.items():
+            path = Path(tmp) / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+
+    def test_a_named_file_is_checked_even_if_git_ignores_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.repo(tmp, {".gitignore": "build/\n", "build/c.py": self.BAD})
+            self.assertEqual(run_check(tmp).returncode, 0)
+            proc = run_check(tmp, "build/c.py")
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            self.assertIn("build/c.py:1:1: error: [Modals]", proc.stdout)
+
+    def test_a_named_file_outside_the_repository_is_checked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as other:
+            self.repo(tmp, {})
+            self.files(other, {"d.py": self.BAD})
+            proc = run_check(tmp, str(Path(other) / "d.py"))
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            self.assertIn("error: [Modals]", proc.stdout)
+
+    def test_outside_git_named_files_and_folders_are_checked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ceiling = self.outside(tmp)
+            self.files(tmp, {"e.py": self.BAD, "src/f.py": self.BAD, ".hidden/g.py": self.BAD, "ok.py": "x = 1\n"})
+            proc = run_check(tmp, "e.py", env_extra=ceiling)
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            self.assertEqual([line.split(":")[0] for line in proc.stdout.splitlines()], ["e.py"])
+            proc = run_check(tmp, ".", env_extra=ceiling)
+            self.assertEqual(sorted({line.split(":")[0] for line in proc.stdout.splitlines()}), ["e.py", "src/f.py"])
+            proc = run_check(tmp, "src", env_extra=ceiling)
+            self.assertEqual([line.split(":")[0] for line in proc.stdout.splitlines()], ["src/f.py"])
+
+    def test_diff_and_base_need_a_git_repository(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for flag in (["--diff"], ["--base", "HEAD"]):
+                with self.subTest(flag=flag):
+                    proc = run_check(tmp, *flag, env_extra=self.outside(tmp))
+                    self.assertEqual(proc.returncode, 2, proc.stderr)
+                    self.assertEqual(proc.stderr.strip(), "error: --diff and --base need a git repository")
+
+    def test_no_path_means_the_current_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.repo(tmp, {"a.py": self.BAD, "sub/b.py": self.BAD})
+            proc = run_check(str(Path(tmp) / "sub"))
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            self.assertEqual([line.split(":")[0] for line in proc.stdout.splitlines()], ["b.py"])
+
+    def test_output_paths_are_relative_to_the_current_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.repo(tmp, {"a.py": self.BAD, "sub/b.py": self.BAD})
+            proc = run_check(str(Path(tmp) / "sub"), "../a.py", "b.py")
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            self.assertEqual(sorted(line.split(":")[0] for line in proc.stdout.splitlines()), ["../a.py", "b.py"])
+
+    def test_a_named_file_that_exclude_names_is_skipped_with_a_note(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.repo(tmp, {".tersely.toml": 'exclude = ["sub/*"]\n', "sub/b.py": self.BAD, "c.py": self.BAD})
+            note = "note: the configuration excludes sub/b.py, so it is not checked"
+            proc = run_check(tmp, "sub/b.py")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stdout, "")
+            self.assertEqual(proc.stderr.splitlines(), [note, "note: no file to check"])
+            proc = run_check(tmp, "--exclude", "c.py", "c.py")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("note: the configuration excludes c.py, so it is not checked", proc.stderr)
+
+    def test_a_named_file_of_an_unread_kind_is_skipped_with_a_note(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.repo(tmp, {"notes.txt": "should\n"})
+            proc = run_check(tmp, "notes.txt")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stdout, "")
+            self.assertEqual(
+                proc.stderr.splitlines(),
+                [
+                    "note: Tersely does not read notes.txt: it is not Markdown and has no comments that Tersely knows",
+                    "note: no file to check",
+                ],
+            )
+
+    def test_no_file_left_is_a_note_and_exit_zero(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.repo(tmp, {"notes.txt": "x\n"})
+            proc = run_check(tmp)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stdout, "")
+            self.assertEqual(proc.stderr.strip(), "note: no file to check")
+
+    def test_a_missing_path_is_an_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.repo(tmp, {"a.py": self.BAD})
+            proc = run_check(tmp, "a.py", "missing.py")
+            self.assertEqual(proc.returncode, 2, proc.stderr)
+            self.assertEqual(proc.stderr.strip(), "error: missing.py does not exist")
+
+    def test_standard_input_is_checked_as_the_named_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.repo(tmp, {})
+            proc = run_check(tmp, "-", "--stdin-filename", "pkg/x.py", stdin=self.BAD)
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            self.assertTrue(proc.stdout.startswith("pkg/x.py:1:1: error: [Modals]"), proc.stdout)
+            proc = run_check(tmp, "-", "--stdin-filename", "x.py", stdin="x = 1\n")
+            self.assertEqual((proc.returncode, proc.stdout), (0, ""))
+
+    def test_standard_input_misuse_is_a_usage_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.repo(tmp, {})
+            cases = (
+                (("-",), "error: reading standard input needs --stdin-filename"),
+                (("--stdin-filename", "x.py"), None),
+                (("-", "--stdin-filename", "x.py", "--diff"), None),
+                (("-", "--stdin-filename", "x.py", "--base", "HEAD"), None),
+                (("-", "--stdin-filename", "x.py", "--hook", "claude"), None),
+            )
+            for argv, message in cases:
+                with self.subTest(argv=argv):
+                    proc = run_check(tmp, *argv, stdin=self.BAD)
+                    self.assertEqual(proc.returncode, 2, proc.stderr)
+                    self.assertEqual(proc.stdout, "")
+                    self.assertTrue(proc.stderr.startswith("error: "), proc.stderr)
+                    if message:
+                        self.assertEqual(proc.stderr.strip(), message)
+
+    def test_standard_input_follows_the_configuration_of_its_name(self) -> None:
+        cases = (
+            ('ignore = ["Modals"]\n', "x.py", True),
+            ('[per-file-ignores]\n"*.py" = ["Modals"]\n', "x.py", True),
+            ('[per-file-ignores]\n"*.py" = ["Modals"]\n', "x.rs", False),
+            ('exclude = ["gen/*"]\n', "gen/x.py", True),
+            ('exclude = ["gen/*"]\n', "src/x.py", False),
+        )
+        for config, name, silent in cases:
+            with self.subTest(config=config, name=name), tempfile.TemporaryDirectory() as tmp:
+                self.repo(tmp, {".tersely.toml": config})
+                text = self.BAD if name.endswith(".py") else self.BAD.replace("# ", "// ", 1)
+                proc = run_check(tmp, "-", "--stdin-filename", name, stdin=text)
+                self.assertEqual(proc.returncode, 0 if silent else 1, proc.stderr)
+                self.assertEqual(proc.stdout == "", silent, proc.stdout)
+
+    @unittest.skipUnless(cli.find_vale(), "Vale is missing; run `tersely vale sync`")
+    def test_standard_input_works_for_a_markdown_name(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.repo(tmp, {})
+            proc = run_check(tmp, "-", "--stdin-filename", "docs/a.md", stdin="Do not leave out a step.\n", vale=True)
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            self.assertTrue(proc.stdout.startswith("docs/a.md:1:"), proc.stdout)
+            self.assertIn("[PhrasalVerbs]", proc.stdout)
+
+    def test_the_configuration_applies_from_the_git_root_in_a_subfolder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.repo(tmp, {".tersely.toml": 'ignore = ["Modals"]\n', "sub/b.py": self.BAD})
+            proc = run_check(str(Path(tmp) / "sub"))
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stdout, "")
+
+    def test_outside_git_the_nearest_pyproject_applies(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ceiling = self.outside(tmp)
+            self.files(
+                tmp,
+                {
+                    "pyproject.toml": '[tool.tersely]\nignore = ["Modals"]\n',
+                    "sub/deeper/b.py": self.BAD,
+                },
+            )
+            deeper = str(Path(tmp) / "sub" / "deeper")
+            proc = run_check(deeper, env_extra=ceiling)
+            self.assertEqual((proc.returncode, proc.stdout), (0, ""), proc.stderr)
+            self.files(tmp, {"sub/.tersely.toml": "line-length = 100\n"})
+            proc = run_check(deeper, env_extra=ceiling)
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            self.assertIn("error: [Modals]", proc.stdout)
+
+    def test_outside_git_rules_shows_the_severity_of_the_nearest_pyproject(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.files(tmp, {"pyproject.toml": '[tool.tersely.severity]\nModals = "warning"\n', "sub/deeper/x.py": ""})
+            proc = run_cli(str(Path(tmp) / "sub" / "deeper"), "rules", env_extra=self.outside(tmp))
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            by_rule = {line.split(":", 1)[0]: line for line in proc.stdout.splitlines()}
+            self.assertTrue(by_rule["Modals"].startswith("Modals: warning (default error): "), by_rule["Modals"])
+
+    @unittest.skipUnless(cli.find_vale(), "Vale is missing; run `tersely vale sync`")
+    def test_outside_git_check_msg_follows_the_nearest_pyproject(self) -> None:
+        text = "feat: add x\n\nDo not leave out a step.\n"
+        cases = (
+            ('[tool.tersely.severity]\nPhrasalVerbs = "warning"\n', 0, ["warning"]),
+            ('[tool.tersely]\nignore = ["PhrasalVerbs"]\n', 0, []),
+            ("", 1, ["error"]),
+        )
+        for config, code, levels in cases:
+            with self.subTest(config=config), tempfile.TemporaryDirectory() as tmp:
+                self.files(tmp, {"pyproject.toml": config, "sub/msg.txt": text})
+                proc = run_cli(str(Path(tmp) / "sub"), "check-msg", "msg.txt", env_extra=self.outside(tmp))
+                self.assertEqual(proc.returncode, code, proc.stderr)
+                self.assertEqual([item[3] for item in parsed(proc.stdout)], levels)
 
 
 class TagTests(unittest.TestCase):

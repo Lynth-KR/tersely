@@ -133,19 +133,26 @@ def check(
     paths: dict[str, set[int] | None],
     config: Config,
     vale: tuple[str, Path] | None = None,
+    texts: dict[str, str] | None = None,
 ) -> list[tuple[str, Finding]]:
     """Returns the findings of the comments of the files, at the severities of the configuration.
     `vale` is the Vale binary and the StylesPath that holds the Tersely rules, or None to skip Vale.
+    `texts` gives the text of a path that Tersely does not read from disk, such as standard input.
     Raise RuntimeError if Vale fails."""
     sources: dict[str, Source] = {}
     for path, added in sorted(paths.items()):
-        file = root / path
-        if matches(path, config.exclude) or not file.is_file() or added == set():
+        if matches(path, config.exclude) or added == set():
             continue
-        data = file.read_bytes()
-        if b"\0" in data:
-            continue
-        source = read_source(path, data.decode("utf-8", "replace"), config)
+        text = (texts or {}).get(path)
+        if text is None:
+            file = root / path
+            if not file.is_file():
+                continue
+            data = file.read_bytes()
+            if b"\0" in data:
+                continue
+            text = data.decode("utf-8", "replace")
+        source = read_source(path, text, config)
         if source is not None:
             sources[path] = source
     alerts: dict[str, list[Finding]] = {}

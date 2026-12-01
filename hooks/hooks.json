@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uvx tersely@0.0.2 check --diff --hook claude"
+            "command": "uvx tersely@0.0.3.dev0 check --diff --hook claude"
           }
         ]
       }

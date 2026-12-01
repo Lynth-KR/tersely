@@ -23,9 +23,8 @@ It has five parts:
 
 - Python 3.11 or later.
 - `uv`, for `uvx tersely` and for the Stop hook, which runs `uvx`.
-- git.
-  `tersely check` works only in a git repository.
-  `check-msg` also uses `git interpret-trailers` to find trailers.
+- git, for `tersely check --diff` and `--base`, and for `git interpret-trailers` in `check-msg`.
+  In a git repository, `tersely check` also takes the files of a folder from git, so `.gitignore` applies.
 - Vale, on `PATH` or in the cache of Tersely.
   `tersely vale sync` downloads Vale 3.29.0 into `~/.cache/tersely/vale/3.29.0` and checks its SHA-256.
   If `vale` is on `PATH`, it does nothing.
@@ -176,9 +175,16 @@ uvx tersely rules
 uvx tersely check-msg .git/COMMIT_EDITMSG
 ```
 
-- `check` checks the comments of the code files and the Markdown files (`*.md`, `*.markdown`) that git tracks or lists as new.
-  - Without a path, it checks the whole repository.
-    With paths, it checks the files under them.
+- `check` checks the comments of the code files and the Markdown files (`*.md`, `*.markdown`) under the paths that you name.
+  - Without a path, it checks the current folder.
+  - In a git repository, a folder yields the files that git tracks or lists as new.
+    Outside one, a folder yields the files under it, except those in a folder whose name starts with a dot.
+    A folder yields only the files that `exclude` does not name and that Tersely reads.
+  - `check` checks a file that you name, even if git ignores it or it is outside the repository.
+    If `exclude` names it, or Tersely does not read its kind, `check` skips it and prints a note.
+  - If no file is left to check, `check` prints a note and exits 0.
+  - `-` checks standard input as the file that `--stdin-filename PATH` names.
+    The name sets the kind of the text, the globs of the configuration that apply, and the path in the output.
   - It checks every line of these files.
     `--diff` checks only the lines that the working tree adds or changes, against `HEAD`.
     `--base REV` checks only the lines that change since the merge base of `HEAD` and `REV`.
@@ -187,7 +193,7 @@ uvx tersely check-msg .git/COMMIT_EDITMSG
   - `--min-severity` and `--format` set the output (see [Severity and exit status](#severity-and-exit-status) and [What a finding looks like](#what-a-finding-looks-like)).
   - `--hook [claude|generic]` runs `check` as an agent hook (see [The Stop hook and the reviewer](#the-stop-hook-and-the-reviewer)).
 - `rules` prints each rule ID with its severity and a description.
-  In a repository, the severity is the one that its configuration gives, and a changed severity shows its default.
+  The severity is the one that the configuration gives (see [Configuration](#configuration)), and a changed severity shows its default.
 - `vale sync` finds or downloads Vale.
   If `.vale.ini` exists in the current folder, it also runs `vale sync` to download the packages of that file.
   `--force` downloads Vale again.
@@ -203,7 +209,7 @@ The list of trailer keys has these entries:
 - These keys: `Change-Id`, `Fixes`, `Closes`, `Resolves`, `Refs`, `See-also`, `Cc`, `Bug`, `Link`, `Issue` and `Ticket`.
 - The keys in `trailers` of the configuration (see [Configuration](#configuration)).
 
-Outside a repository, or without a configuration, only the first two entries apply.
+Without a configuration, only the first two entries apply.
 
 ## Severity and exit status
 
@@ -219,12 +225,14 @@ Each rule has a severity: `suggestion`, `warning` or `error`.
 - They exit 2 in these cases:
   - A path, the configuration or the command line is wrong.
   - Vale fails, or no Vale is available and you do not pass `--no-vale`.
-  - `check` runs outside a git repository.
+  - A path that you name does not exist.
+  - `--diff` or `--base` runs outside a git repository.
 - Otherwise, they exit 0.
 
 ## Configuration
 
-Write the settings in `.tersely.toml` at the root of the repository, with the keys at the top level:
+Write the settings in `.tersely.toml` at the root of the repository, with the keys at the top level.
+Outside a git repository, Tersely reads them from the nearest folder at or above the current folder that holds `.tersely.toml` or `pyproject.toml`.
 
 ```toml
 exclude = ["vendor/*", "*.generated.py"]
@@ -425,7 +433,8 @@ The level of a rule file is the default severity of the rule.
 
 ## What a finding looks like
 
-By default, `tersely check` prints `path:line:column: severity: [Rule] message` for each finding, on standard output:
+By default, `tersely check` prints `path:line:column: severity: [Rule] message` for each finding, on standard output.
+The path is relative to the current folder:
 
 ```text
 demo.md:3:25: error: [Modals] The modal verb 'might': use can, will or must.

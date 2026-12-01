@@ -22,6 +22,21 @@ def git_root() -> Path | None:
     return None
 
 
+def project_root() -> Path:
+    """Returns the folder whose configuration applies.
+    In a git repository, it is the root of the repository.
+    Outside one, it is the nearest folder at or above the current folder that holds `.tersely.toml` or `pyproject.toml`.
+    If there is no such folder, it is the current folder, and the defaults apply."""
+    root = git_root()
+    if root is not None:
+        return root
+    here = Path.cwd().resolve()
+    for folder in (here, *here.parents):
+        if (folder / ".tersely.toml").is_file() or (folder / "pyproject.toml").is_file():
+            return folder
+    return here
+
+
 @dataclass(frozen=True)
 class Config:
     exclude: list[str] = field(default_factory=list)

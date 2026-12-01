@@ -59,17 +59,27 @@ def file_findings(
 
 
 def check(
-    root: Path, paths: dict[str, set[int] | None], config: Config, vale: tuple[str, Path] | None
+    root: Path,
+    paths: dict[str, set[int] | None],
+    config: Config,
+    vale: tuple[str, Path] | None,
+    given: dict[str, str] | None = None,
 ) -> list[tuple[str, Finding]]:
     """Returns the findings of the Markdown files, at the severities of the configuration.
+    `given` gives the text of a path that Tersely does not read from disk, such as standard input.
     Without Vale, only the invalid directives are findings.
     Raise RuntimeError if Vale fails."""
     texts: dict[str, list[str]] = {}
     for path, added in sorted(paths.items()):
-        file = root / path
-        if not is_markdown(path) or matches(path, config.exclude) or not file.is_file() or added == set():
+        if not is_markdown(path) or matches(path, config.exclude) or added == set():
             continue
-        texts[path] = file.read_text(encoding="utf-8", errors="replace").split("\n")
+        text = (given or {}).get(path)
+        if text is None:
+            file = root / path
+            if not file.is_file():
+                continue
+            text = file.read_text(encoding="utf-8", errors="replace")
+        texts[path] = text.split("\n")
     alerts: dict[str, list[Finding]] = {}
     if vale is not None and texts:
         prose = {
