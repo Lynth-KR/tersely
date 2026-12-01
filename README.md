@@ -201,6 +201,7 @@ uvx tersely check-msg .git/COMMIT_EDITMSG
   It ignores lines that start with `#`, the text after a scissors line, and a type prefix such as `fix:` on the first line.
   In the last paragraph, it skips a line if git reports the line as a trailer and the key is in the list below.
   The rules check a line such as `Reason: this should never happen.`, because `Reason` is not in the list.
+  A finding has the line and the column of the file, as if the skipped text were still there.
   `severity`, `ignore`, `min-severity`, `--min-severity` and `--format` apply as they do to `check`.
 
 The list of trailer keys has these entries:

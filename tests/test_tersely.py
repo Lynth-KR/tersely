@@ -2144,6 +2144,12 @@ class CheckMsgTests(unittest.TestCase):
         proc = self.message(text, 'ignore = ["PhrasalVerbs", "PassiveVoice"]\n')
         self.assertEqual((proc.returncode, proc.stdout), (0, ""))
 
+    def test_a_finding_has_the_line_and_the_column_of_the_file(self) -> None:
+        # A comment line and a blank line before the body, and the type prefix of the subject, move nothing.
+        text = "\nfeat: you should add x\n# a comment line of git\n\nYou should add y.\n"
+        found = [(item[1], item[2], item[4]) for item in parsed(self.message(text).stdout)]
+        self.assertEqual(found, [(2, 11, "Modals"), (5, 5, "Modals")])
+
     def test_the_json_format_lists_the_findings(self) -> None:
         proc = self.message("feat: add x\n\nThe file is read by the loader.\n", None, "--format", "json")
         self.assertEqual([item["rule"] for item in json.loads(proc.stdout)], ["PassiveVoice"])

@@ -514,20 +514,33 @@ def strip_trailers(lines: list[str], extra: frozenset[str] = frozenset()) -> lis
     return rest
 
 
-def clean_commit_message(raw: str, extra_trailers: frozenset[str] = frozenset()) -> str:
+TYPE_PREFIX = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{1,15}(?:\([^)]+\))?!?:\s*")
+
+
+def message_lines(raw: str, extra_trailers: frozenset[str] = frozenset()) -> tuple[list[str], int, int]:
+    """Returns the lines of a commit message that the rules check, with the line numbers of the file.
+    A line that starts with `#` becomes blank, and the scissors line and the text after it go.
+    The trailers of the last paragraph go, as `strip_trailers` says.
+    The type prefix of the subject, such as `fix:`, goes.
+    Also returns the index of the subject line and the length of the prefix, so a column maps back to the file."""
     lines: list[str] = []
     for line in raw.splitlines():
         if line.startswith("# ------------------------ >8 ------------------------"):
             break
-        if line.startswith("#"):
-            continue
-        lines.append(line)
+        lines.append("" if line.startswith("#") else line)
     while lines and not lines[-1].strip():
         lines.pop()
     lines = strip_trailers(lines, extra_trailers)
-    if lines:
-        lines[0] = re.sub(r"^[A-Za-z][A-Za-z0-9_-]{1,15}(?:\([^)]+\))?!?:\s*", "", lines[0])
-    return "\n".join(lines).strip() + "\n"
+    subject = next((index for index, line in enumerate(lines) if line.strip()), 0)
+    prefix = TYPE_PREFIX.match(lines[subject]) if lines else None
+    if prefix:
+        lines[subject] = lines[subject][prefix.end() :]
+    return lines, subject, prefix.end() if prefix else 0
+
+
+def clean_commit_message(raw: str, extra_trailers: frozenset[str] = frozenset()) -> str:
+    """Returns the text of a commit message that the rules check, without the blank lines at its ends."""
+    return "\n".join(message_lines(raw, extra_trailers)[0]).strip() + "\n"
 
 
 def repository_config() -> config.Config:
@@ -550,17 +563,19 @@ def cmd_check_msg(args: argparse.Namespace) -> int:
         return 2
     assert vale is not None
     extra_trailers = frozenset(key.strip().lower() for key in settings.trailers)
-    cleaned = clean_commit_message(Path(args.file).read_text(encoding="utf-8"), extra_trailers)
-    if not cleaned.strip():
+    lines, subject, prefix = message_lines(Path(args.file).read_text(encoding="utf-8"), extra_trailers)
+    if not any(line.strip() for line in lines):
         return 0
-    lines = cleaned.split("\n")
     try:
         alerts = vale_findings(*vale, {args.file: Prose(lines, [0] * len(lines))}, structural_off=False)
     except RuntimeError as err:
         print(f"error: {err}", file=sys.stderr)
         return 2
     found = [
-        (args.file, with_severity(f, settings.severity))
+        (
+            args.file,
+            with_severity(f._replace(column=f.column + prefix) if f.line == subject + 1 else f, settings.severity),
+        )
         for f in alerts.get(args.file, [])
         if f.rule not in settings.ignore
     ]
