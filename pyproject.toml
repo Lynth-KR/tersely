@@ -1,6 +1,6 @@
 [project]
 name = "tersely"
-version = "0.0.3.dev0"
+version = "0.0.3"
 description = "Terse, unambiguous English for technical docs and code comments: Vale rules, tree-sitter comment linter, and agent skills."
 readme = "README.md"
 license = "MIT"

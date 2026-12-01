@@ -102,7 +102,7 @@ Run `uvx tersely vale sync` after `init` to download Vale and the rules.
 ```yaml
 repos:
   - repo: https://github.com/Lynth-KR/tersely
-    rev: v0.0.2
+    rev: v0.0.3
     hooks:
       - id: check
       - id: check-msg
@@ -122,7 +122,7 @@ Both hooks need Vale.
 ### GitHub Action
 
 ```yaml
-- uses: Lynth-KR/tersely@v0.0.2
+- uses: Lynth-KR/tersely@v0.0.3
   with:
     min-severity: warning
 ```
