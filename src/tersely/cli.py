@@ -191,7 +191,7 @@ def render_skill(template: str, platform_name: str, model: str) -> str:
     if platform_name == "claude":
         step = (
             f"   - Start the `comment-reviewer` subagent with `model: {model}` and the template below.\n"
-            "     If Tersely is installed as a plugin, start `tersely:comment-reviewer` instead.\n"
+            "     If you installed Tersely as a plugin, start `tersely:comment-reviewer` instead.\n"
             "     Its cost is small, so it needs no separate approval."
         )
     else:

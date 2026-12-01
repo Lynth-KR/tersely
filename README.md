@@ -14,7 +14,7 @@ It has five parts:
   In a comment, it checks the rules that a program can check, and it runs the Vale rules on the prose.
   In a Markdown file, it runs the Vale rules.
   Each finding has a rule ID and a severity, and a directive can suppress it (see [Rules](#rules) and [Inline suppression](#inline-suppression)).
-- **Skill and reviewer** (`ai/`): the skill tells an agent to audit the comments that it writes.
+- **Skill and reviewer** (`ai/`): the skill tells an agent to audit the comments that it writes, and the comments of existing code that a request names.
   The reviewer subagent `comment-reviewer` checks the form of a batch of comments.
 - **Stop hook**: when a Claude Code turn ends, it runs `tersely check` on the change.
 - **`tersely check-msg`**: checks a commit message with the Vale rules.
@@ -468,7 +468,10 @@ It needs `uv` on `PATH`.
   This includes the hook of Tersely 0.0.1, which ran `lint comments --hook claude`.
   If the file is not valid JSON, `init` does not change it and exits with an error.
 
-The skill has the agent write comments freely, then audit each comment that it touched, and then call the reviewer.
+The skill covers two cases.
+When an agent changes code, it writes comments freely, verifies the code, audits each comment that it touched, and then calls the reviewer.
+When a request names existing code, the agent audits every comment of those files and calls the reviewer.
+The code stays as it is.
 If no `comment-reviewer` subagent exists, the skill tells the agent to do a second full pass itself.
 The reviewer checks the form of the comments that the prompt gives it.
 If the prompt lacks the code that it needs, it reads a file.

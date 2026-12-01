@@ -1,12 +1,20 @@
 ---
 name: "tersely"
-description: "When you write or change code, use this skill. Comment freely while you draft. After the code is verified, audit every comment that you touched. Use the project's comment rules, or this skill's defaults, and fix each comment."
+description: "Use this skill when you write or change code, and when a request asks you to check or clean the comments of existing code. While you draft code, comment freely. After you verify the code, or for the files that the request names, audit each comment in scope against the project's comment rules, or this skill's defaults, and fix it."
 ---
 
-# tersely: draft freely, audit after verification
+# tersely: write comments, then audit them
 
-This skill has three phases.
-Do them in order.
+This skill covers two cases.
+
+- **You write or change code.**
+  Do Phase 1, Phase 2 and Phase 3 in order.
+  The scope of Phase 3 is the comments that your change touches.
+- **You audit the comments of existing code.**
+  A request names files, folders or the whole repository, and asks you to check or clean their comments.
+  The code stays as it is.
+  Skip Phase 1 and Phase 2, and do Phase 3.
+  The scope of Phase 3 is every comment of the files that the request names.
 
 ## Phase 1: Write the code
 
@@ -21,7 +29,7 @@ If the code changes after the audit, audit the changed parts again.
 
 ## Phase 3: Audit the comments (mandatory)
 
-Do this phase for every change, also for a small one.
+In the first case, do this phase for every change, also for a small one.
 In practice, a session often does not follow the rules that it read at its start or that project instructions hold.
 So this phase loads the rules again and checks each comment one at a time.
 Then a second reader checks the form of the result.
@@ -34,13 +42,18 @@ Then a second reader checks the form of the result.
    Even if you read these files earlier in this session, read them again.
    The project's rules take precedence over the conventions of the edited file.
    Both take precedence over the defaults below.
+   If the project's rules cover only some points, the defaults hold for the other points.
    If you find no project rules, use the defaults and say so in the report.
 
 2. **Collect the scope.**
-   Use `git diff` and `git diff --cached`.
-   The scope holds every comment, doc comment and docstring that you added or edited.
-   It also holds every existing comment over code that you changed, and the header comment of each changed file.
-   Do not rewrite comments outside this scope.
+   - If you changed code, use `git diff` and `git diff --cached`.
+     The scope holds every comment, doc comment and docstring that you added or edited.
+     It also holds every existing comment over code that you changed, and the header comment of each changed file.
+   - If you audit existing comments, the scope holds every comment, doc comment and docstring of the files that the request names.
+     Run `tersely check <path>...` on them first, to list the findings that a program can find.
+     These findings are where the audit starts, not its scope, because a program finds only some breaks of the rules.
+     If the scope holds many files, take them one folder at a time.
+   - Do not rewrite comments outside this scope.
 
 3. **Split the scope into batches.**
    A batch holds at most 100 lines of comments.
@@ -59,7 +72,10 @@ Then a second reader checks the form of the result.
    You make this judgment yourself, because the reviewer of step 7 does not see enough of the code to make it.
    Do not read the batch quickly and fix only the obvious problems.
    - Apply the rules to a draft note from Phase 1 as to any other comment.
-   - If you remove design reasoning, alternatives, history or measurements from a comment, put them in the commit message draft.
+   - A comment can hold design reasoning, alternatives, history or measurements.
+     Before you remove them, ask whether they stop a reader from changing or removing the code without knowing why.
+     If they do, keep that part, as the defaults say.
+     Put the rest in the commit message draft.
 
 5. **Check your own rewrites before you apply them.**
    A rewrite is new text.
@@ -101,7 +117,7 @@ Then a second reader checks the form of the result.
 7. **Have a reviewer check the form of the batch.**
    Do this step for every batch.
    - Start the `comment-reviewer` subagent with `model: haiku` and the template below.
-     If Tersely is installed as a plugin, start `tersely:comment-reviewer` instead.
+     If you installed Tersely as a plugin, start `tersely:comment-reviewer` instead.
      Its cost is small, so it needs no separate approval.
    - The reviewer reads each comment and only the few lines of code under it.
      So it does not find a comment that only repeats its code.
@@ -141,12 +157,16 @@ Then a second reader checks the form of the result.
 
 8. **Run the tests again.**
    If the audit changed anything that can affect behavior or tests, run the tests again.
+   If you audited existing comments, read the diff and make sure that only comments changed.
+   A doc comment can hold an example that a test runs, so run the tests if such a comment changed.
 
 9. **Report.**
    In the final reply, name these things:
    - The rule files that you used
    - The number of batches, and the number of comments that you checked
+   - The case: a change to code, or an audit of existing comments and the files that it covered
    - What you rewrote, moved or deleted, and under which rule
+   - Each finding of a checker that you kept, such as a passive that is correct, and the reason
    - The number of reviewer calls, what the reviewer found, and what you rejected
    - What went into the commit message
    - Anything that you were not able to check
@@ -164,15 +184,16 @@ A comment excludes these things:
 
 - How to use the program belongs in the user documentation.
 - Design reasoning, alternatives, history and measurements belong in the commit message.
-  At the code, keep only the one line that stops the next reader from "fixing" the code.
+
+One purpose comes before these exclusions.
+A comment keeps a fact that stops the next reader from changing or removing the code without knowing why it is there.
+For example, it keeps the measurement that shows why the obvious way is slower, or the alternative that failed.
+Keep only the part that does this, and put the rest in the commit message.
 
 These rules hold for every comment:
 
 - The comment is true for the code as it now stands.
 - The comment uses the names that the code uses.
-- Use the active voice.
-  If the actor is unknown or does not matter, the passive is correct.
-  If the object matters more than the actor, the passive is also correct.
 - There is no commented-out code, and there are no banner comments.
 - A linter exception has its reason next to it.
 - A doc comment first says what its item is or what it does.
@@ -181,12 +202,29 @@ These rules hold for every comment:
 - If the name of a test says which case the test checks, the test has no doc comment.
   Otherwise, the doc comment says only what the name cannot say.
   For example, it says why the test takes its input.
-- The language and the character set follow the existing comments of the project.
 
-Write full sentences, including the text after a colon.
-Only two kinds of text can be shorter.
-One kind is the opening phrase of a doc comment or a file header.
-The other kind is a one-word label at the end of a line, such as a unit.
+### Form
+
+These rules hold for the text of every comment.
+`tersely check` checks the rules that name a rule ID.
+
+- Write full sentences, including the text after a colon.
+  Only two kinds of text can be shorter.
+  One kind is the opening phrase of a doc comment or a file header.
+  The other kind is a one-word label at the end of a line, such as a unit.
+- Write one fact in a sentence, and at most 25 words in a sentence (`SentenceLength`).
+- Put a condition before the statement that it controls.
+- Write one sentence on a line (`OneSentencePerLine`).
+  If a sentence does not fit in the line length, 120 columns by default, break it at a word (`LineLength`, `LineBreak`).
+- Use the active voice.
+  If the actor is unknown or does not matter, the passive is correct.
+  If the object matters more than the actor, the passive is also correct.
+- Use only the modal verbs `can`, `will` and `must` (`Modals`).
+- Use American spelling (`British`).
+- Do not use a contraction, a semicolon or an em dash (`Contractions`, `Semicolon`, `EmDash`).
+- Do not use an idiomatic phrasal verb (`PhrasalVerbs`).
+- Write in English and in ASCII.
+  Backticks can hold a character outside ASCII (`Ascii`).
 
 | Not this | This |
 |---|---|
