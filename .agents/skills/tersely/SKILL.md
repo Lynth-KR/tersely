@@ -87,6 +87,12 @@ Then a second reader checks the form of the result.
    - Every checker must report no `error` finding before you call the reviewer.
    - If a finding of `lint-comments` is wrong, suppress it with a directive, such as `tersely: ignore[Rule] <reason>`, and give the reason.
      Never twist a correct comment to satisfy a wrong finding.
+   - A `PassiveVoice` warning marks a candidate, not a fault.
+     If the project's rules say when a passive is correct, follow them.
+     Otherwise, if the actor is unknown or does not matter, keep the passive.
+     If the object matters more than the actor, also keep the passive.
+     In every other case, name the actor and use the active voice.
+     A past participle that states a state, such as `the key is required`, is not a passive.
    - Do not run a checker at the same time as the reviewer, or after it.
    - Run these checks in order, reading the result of each check before running the next one:
      - Run the project's formatter check (if configured).
@@ -163,6 +169,9 @@ These rules hold for every comment:
 
 - The comment is true for the code as it now stands.
 - The comment uses the names that the code uses.
+- Use the active voice.
+  If the actor is unknown or does not matter, the passive is correct.
+  If the object matters more than the actor, the passive is also correct.
 - There is no commented-out code, and there are no banner comments.
 - A linter exception has its reason next to it.
 - A doc comment first says what its item is or what it does.

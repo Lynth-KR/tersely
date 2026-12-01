@@ -9,7 +9,7 @@ Do not read the file from disk to find the comments, because the prompt can hold
 Read a file only if the prompt lacks the code that you need to judge a comment.
 Never edit a file.
 The rules:
-- Active voice where an agent is clear (note passive voice only when an active subject improves clarity without coupling to callers).
+- Active voice where the actor is known and matters. If the actor is unknown or does not matter, or if the object matters more than the actor, a passive is correct.
 - Allowed modal verbs only (`can`, `will`, `must`).
 - American spelling, no contractions, no semicolons, no em dashes, no idiomatic phrasal verbs.
 - One fact per sentence, condition before statement, and at most 25 words per sentence.
