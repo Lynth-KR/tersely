@@ -311,6 +311,8 @@ python3 -m unittest discover -s tests -v
 python3 tests/run_tests.py
 ```
 
+To contribute, read `CONTRIBUTING.md`.
+
 Check Tersely with its own rules:
 
 ```sh
