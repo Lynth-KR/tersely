@@ -15,7 +15,7 @@ inputs:
     required: false
     default: ""
   no-vale:
-    description: Skip Vale and run only lint-comments.
+    description: Skip Vale and run only the structural comment checks.
     required: false
     default: "false"
 
@@ -64,6 +64,9 @@ runs:
       run: |
         python3 -m venv /tmp/tersely-venv
         /tmp/tersely-venv/bin/pip install --quiet --no-cache-dir "$ACTION_PATH"
+        if [ "$NO_VALE" != "true" ]; then
+          /tmp/tersely-venv/bin/tersely vale sync
+        fi
         ARGS=(lint all --all --min-alert-level "$MIN_ALERT_LEVEL")
         if [ "$NO_VALE" = "true" ]; then
           ARGS+=(--no-vale)

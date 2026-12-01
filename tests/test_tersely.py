@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -21,7 +22,7 @@ from unittest import mock
 
 from tersely import cli
 from tersely import config as tersely_config
-from tersely.comments import changes, extract, findings, rules
+from tersely.comments import changes, extract, findings, prose, rules, suppress
 from tersely.config import Config
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -51,11 +52,12 @@ def init_args(tmp: str, **overrides: object) -> object:
 
 
 def run_lint_comments(
-    cwd: str, *argv: str, stdin: str = "", env_extra: dict[str, str] | None = None
+    cwd: str, *argv: str, stdin: str = "", env_extra: dict[str, str] | None = None, vale: bool = False
 ) -> subprocess.CompletedProcess[str]:
+    """Runs the comment linter in `cwd`, with the structural checks only unless `vale` is set."""
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), **(env_extra or {})}
     return subprocess.run(
-        [sys.executable, "-m", "tersely.comments.main", *argv],
+        [sys.executable, "-m", "tersely.comments.main", *([] if vale else ["--no-vale"]), *argv],
         cwd=cwd,
         env=env,
         input=stdin,
@@ -740,6 +742,63 @@ class CliTests(unittest.TestCase):
             mock_vale.assert_not_called()
 
 
+class ValeSetupTests(unittest.TestCase):
+    def test_ini_checks_documents_only(self) -> None:
+        text = cli.vale_ini_text("styles", "warning", "https://example.org/Tersely.zip")
+        self.assertEqual(
+            text,
+            "StylesPath = styles\nMinAlertLevel = warning\nPackages = https://example.org/Tersely.zip\n\n"
+            "[*.md]\nBasedOnStyles = Tersely\n",
+        )
+        self.assertNotIn("Grammars", text)
+
+    def test_inline_script_metadata_is_not_prose(self) -> None:
+        long_value = "x" * 130
+        block = (
+            "# /// script\n"
+            '# requires-python = ">=3.11"\n'
+            '# dependencies = ["fonttools", "uharfbuzz"]\n'
+            f'# url = "{long_value}"\n'
+            "# ///\n"
+            "x = 1\n"
+        )
+        self.assertEqual(findings.file_problems("a.py", block, None), [])
+        unclosed = "# /// script\n# dependencies = [\n#   'a',\n# ]\nx = 1\n"
+        self.assertNotEqual(findings.file_problems("a.py", unclosed, None), [])
+
+    def test_lint_vale_leaves_out_the_files_that_exclude_names(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            (root / "docs").mkdir()
+            for name in ("README.md", "docs/guide.md", "docs/LICENSE.md", "LICENSE"):
+                (root / name).write_text("Text.\n", encoding="utf-8")
+            (root / ".tersely.toml").write_text('exclude = ["*LICENSE*"]\n', encoding="utf-8")
+            here = Path.cwd()
+            os.chdir(root)
+            self.addCleanup(os.chdir, here)
+            targets = sorted(cli.vale_targets([]))
+            self.assertEqual(targets, [".tersely.toml", "README.md", "docs/guide.md"])
+            self.assertEqual(cli.vale_targets(["docs"]), ["docs/guide.md"])
+
+    def test_install_rules_keeps_an_equal_copy_and_replaces_a_stale_one(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            source, rules = Path(tmp) / "src", Path(tmp) / "styles" / "Tersely"
+            source.mkdir()
+            (source / "A.yml").write_text("one\n", encoding="utf-8")
+            cli.install_rules(source, rules)
+            self.assertEqual((rules / "A.yml").read_text(encoding="utf-8"), "one\n")
+            marker = rules / "kept"
+            marker.write_text("", encoding="utf-8")
+            cli.install_rules(source, rules)
+            self.assertTrue(marker.is_file())
+            (source / "A.yml").write_text("two\n", encoding="utf-8")
+            cli.install_rules(source, rules)
+            self.assertEqual((rules / "A.yml").read_text(encoding="utf-8"), "two\n")
+            self.assertFalse(marker.exists())
+            self.assertEqual(sorted(p.name for p in rules.parent.iterdir()), ["Tersely"])
+
+
 class SyncAgentsTests(unittest.TestCase):
     def test_unexpected_files_listed_only_under_generated_roots(self) -> None:
         module = load_sync_agents()
@@ -1148,8 +1207,442 @@ class LintCommentsCommandTests(unittest.TestCase):
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 self.assertEqual(proc.stderr, "")
                 ids = [line.split(":", 1)[0] for line in proc.stdout.splitlines()]
-                self.assertEqual(ids, list(rules.RULES))
+                self.assertEqual(ids, [*rules.RULES, *rules.VALE_RULES])
                 self.assertTrue(all(line.split(": ", 1)[1].strip() for line in proc.stdout.splitlines()))
+
+
+class TagTests(unittest.TestCase):
+    def rules_of(self, text: str, config: Config | None = None) -> list[tuple[int, str]]:
+        return [(finding.line, finding.rule) for finding in findings.file_findings("a.hpp", text, None, config)]
+
+    def test_a_line_tag_is_a_unit_of_its_own(self) -> None:
+        text = "/// @overload\n/// Returns the value.\nint f();\n"
+        self.assertEqual(self.rules_of(text), [])
+
+    def test_an_unknown_tag_is_a_line_tag(self) -> None:
+        text = "/// @whatever value\n/// Returns the value.\nint f();\n"
+        self.assertEqual(self.rules_of(text), [])
+
+    def test_a_paragraph_tag_starts_a_paragraph_that_continues(self) -> None:
+        text = (
+            "/// Returns the value.\n/// @param x the value that the function reads\n/// in each call.\nint f(int x);\n"
+        )
+        self.assertEqual(self.rules_of(text), [(2, "LineBreak")])
+
+    def test_a_paragraph_tag_takes_an_indented_continuation(self) -> None:
+        text = "/// @param x the value that the function reads\n///   in each call.\nint f(int x);\n"
+        self.assertEqual(self.rules_of(text), [(1, "LineBreak")])
+
+    def test_the_name_after_a_naming_tag_is_not_prose(self) -> None:
+        # Twenty-five words after the name, so the sentence is too long only if the name counts.
+        words = " ".join(["a"] * 25)
+        text = f"/// @param x {words}.\nint f(int x);\n"
+        self.assertEqual(self.rules_of(text), [])
+        self.assertEqual(self.rules_of(f"/// x {words}.\nint f(int x);\n"), [(1, "SentenceLength")])
+
+    def test_the_project_names_its_own_tags(self) -> None:
+        text = "/// @contract name: the thing that the code\n/// holds.\nint f();\n"
+        self.assertEqual(self.rules_of(text), [])
+        self.assertEqual(self.rules_of(text, Config(paragraph_tags=["contract"])), [(1, "LineBreak")])
+        overload = "/// @overload\n/// Returns the value.\nint f();\n"
+        self.assertEqual(self.rules_of(overload, Config(paragraph_tags=["overload"])), [(1, "LineBreak")])
+
+    def test_a_backslash_starts_only_a_known_tag(self) -> None:
+        for tag in ("brief", "unknown"):
+            text = f"/// \\{tag} the thing that the code\n/// holds.\nint f();\n"
+            self.assertEqual(self.rules_of(text), [(1, "LineBreak")])
+
+    def test_the_tags_in_the_configuration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".tersely.toml").write_text('line-tags = ["@exposed"]\nparagraph-tags = ["contract"]\n')
+            config = tersely_config.load_config(root)
+            self.assertEqual((config.line_tags, config.paragraph_tags), (["exposed"], ["contract"]))
+            (root / ".tersely.toml").write_text('line-tags = "exposed"\n')
+            with self.assertRaises(ValueError):
+                tersely_config.load_config(root)
+
+
+MIT_HEAD = """\
+# MIT License
+#
+# Copyright (c) 2026 Someone
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+
+x = 1
+"""
+APACHE_HEAD = """\
+// Copyright 2026 Someone
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+int x;
+"""
+MIT_BLOCK = r"(?s)Permission is hereby granted.*?DEALINGS IN\s+THE\s+SOFTWARE\."
+APACHE_BLOCK = r"(?s)Licensed under the Apache License.*?limitations under the License\."
+COPYRIGHT_LINE = r"Copyright (\(c\) )?\d{4}.*"
+
+
+class IgnoreTests(unittest.TestCase):
+    def rules_of(self, name: str, text: str, config: Config | None = None) -> list[tuple[int, str]]:
+        return [(finding.line, finding.rule) for finding in findings.file_findings(name, text, None, config)]
+
+    def test_a_license_header_has_findings_without_a_block_ignore_and_none_with_one(self) -> None:
+        for name, head, block in (("a.py", MIT_HEAD, MIT_BLOCK), ("a.cpp", APACHE_HEAD, APACHE_BLOCK)):
+            with self.subTest(name=name):
+                self.assertNotEqual(self.rules_of(name, head), [])
+                config = Config(block_ignores=[block], token_ignores=[COPYRIGHT_LINE])
+                self.assertEqual(self.rules_of(name, head, config), [])
+
+    def test_the_examples_of_the_readme_are_the_patterns_that_these_tests_use(self) -> None:
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        block = readme.split("```toml\nblock-ignores = [", 1)[1].split("]\n```", 1)[0]
+        for pattern in (MIT_BLOCK, APACHE_BLOCK, COPYRIGHT_LINE):
+            self.assertIn(f"'{pattern}'", block)
+
+    def test_a_match_keeps_the_positions_of_the_other_findings(self) -> None:
+        text = "# Skip this; text.\n# Keep this; text.\n"
+        self.assertEqual(self.rules_of("a.py", text), [(1, "Semicolon"), (2, "Semicolon")])
+        self.assertEqual(self.rules_of("a.py", text, Config(block_ignores=["Skip this; text."])), [(2, "Semicolon")])
+
+    def test_a_token_ignore_blanks_only_the_match(self) -> None:
+        text = "# This should work; here.\n"
+        self.assertEqual(self.rules_of("a.py", text), [(1, "Modals"), (1, "Semicolon")])
+        self.assertEqual(self.rules_of("a.py", text, Config(token_ignores=[r"\bshould\b"])), [(1, "Semicolon")])
+
+    def test_a_block_pattern_needs_the_dotall_flag_to_cross_a_line(self) -> None:
+        text = "# One; two.\n# Three; four.\n"
+        both = [(1, "Semicolon"), (2, "Semicolon")]
+        self.assertEqual(self.rules_of("a.py", text), both)
+        self.assertEqual(self.rules_of("a.py", text, Config(block_ignores=[r"One.*four\."])), both)
+        self.assertEqual(self.rules_of("a.py", text, Config(block_ignores=[r"(?s)One.*four\."])), [])
+
+    def test_a_block_is_the_comment_lines_that_follow_each_other(self) -> None:
+        text = "# One; two.\nx = 1\n# Three; four.\n"
+        both = [(1, "Semicolon"), (3, "Semicolon")]
+        self.assertEqual(self.rules_of("a.py", text, Config(block_ignores=[r"(?s)One.*four\."])), both)
+        self.assertEqual(self.rules_of("a.py", text, Config(block_ignores=[r"(?s)One.*"])), [(3, "Semicolon")])
+
+    def test_a_match_in_a_comment_after_code_blanks_the_comment_only(self) -> None:
+        text = "x = 'should'  # should; here.\n"
+        self.assertEqual(self.rules_of("a.py", text, Config(token_ignores=["should"])), [(1, "Semicolon")])
+
+    def test_the_blanked_line_has_the_length_of_the_source_line(self) -> None:
+        text = "x = 1  # Keep it, skip this, keep it.\n"
+        config = Config(token_ignores=["skip this"])
+        source = findings.read_source("a.py", text, config)
+        assert source is not None
+        self.assertEqual(source.lines, ["x = 1  # Keep it," + " " * 10 + ", keep it."])
+        self.assertEqual(source.comments[1].text, "Keep it," + " " * 10 + ", keep it.")
+
+    def test_the_patterns_are_in_the_configuration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".tersely.toml").write_text("block-ignores = ['(?s)a.*b']\ntoken-ignores = ['x+']\n")
+            config = tersely_config.load_config(root)
+            self.assertEqual((config.block_ignores, config.token_ignores), (["(?s)a.*b"], ["x+"]))
+            for text in (
+                'block-ignores = "a"\n',
+                "token-ignores = [1]\n",
+                "block-ignores = ['(a']\n",
+                "token-ignores = ['[']\n",
+            ):
+                (root / ".tersely.toml").write_text(text)
+                with self.subTest(text=text), self.assertRaises(ValueError):
+                    tersely_config.load_config(root)
+
+    def test_an_invalid_pattern_is_a_configuration_error_that_goes_through_the_loop_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            (Path(tmp) / ".tersely.toml").write_text("block-ignores = ['(a']\n")
+            proc = run_lint_comments(tmp, "--all")
+            self.assertEqual(proc.returncode, 2, proc.stderr)
+            self.assertIn('invalid regular expression "(a" in block-ignores', proc.stderr)
+            first = run_lint_comments(tmp, "--hook", "claude", stdin="{}")
+            self.assertEqual(first.returncode, 2, first.stderr)
+            again = run_lint_comments(tmp, "--hook", "claude", stdin='{"stop_hook_active": true}')
+            self.assertEqual(again.returncode, 0, again.stderr)
+            self.assertIn("invalid regular expression", again.stderr)
+
+
+class ProseTests(unittest.TestCase):
+    def prose_of(self, name: str, text: str, config: Config | None = None) -> prose.Prose:
+        source = findings.read_source(name, text, config or Config())
+        assert source is not None
+        return prose.prose_lines(*source)
+
+    def lines_of(self, name: str, text: str, config: Config | None = None) -> list[str]:
+        return self.prose_of(name, text, config).lines
+
+    def test_a_line_loses_its_leading_spaces_and_the_indent_records_them(self) -> None:
+        text = "x = 1  # Do the work.\ny = 2\n# More text.\n"
+        result = self.prose_of("a.py", text)
+        self.assertEqual(result.lines, ["Do the work.", "", "More text."])
+        self.assertEqual(result.indents, [9, 0, 2])
+
+    def test_a_block_comment_keeps_the_columns_of_its_lines_in_the_indents(self) -> None:
+        result = self.prose_of("a.cpp", "int x;  /* Do\n   * more. */\n")
+        self.assertEqual(result.lines, ["Do", "more."])
+        self.assertEqual(result.indents, [11, 5])
+
+    def test_a_docstring_and_a_comment_after_code_are_prose(self) -> None:
+        text = 'def f():\n    """Do the work."""\n    return 1  # Done.\n'
+        self.assertEqual(self.lines_of("a.py", text), ["", "Do the work.", "Done."])
+
+    def test_code_a_directive_a_license_line_and_a_non_comment_are_blank(self) -> None:
+        text = (
+            "# SPDX-License-Identifier: MIT\n"
+            "# tersely: ignore-next-line[Modals] the sample quotes a style guide\n"
+            "x = 1\n"
+            "# ```\n"
+            "#     code here\n"
+            "# ```\n"
+            "# REUSE-IgnoreStart\n"
+        )
+        self.assertEqual(self.lines_of("a.py", text), [""] * 7)
+
+    def test_backticks_stay_double_quotes_become_backticks_and_a_linter_exception_is_blank(self) -> None:
+        text = 'x = 1  # Use `foo` and "bar", noqa: E501 the reason stays.\n'
+        result = self.prose_of("a.py", text)
+        self.assertEqual(result.lines, ["Use `foo` and `bar`," + " " * 12 + "the reason stays."])
+
+    def test_quotes_to_backticks_keeps_every_position(self) -> None:
+        cases = (
+            ('Use "a b" and "c".', "Use `a b` and `c`."),
+            ('Keep `"a"` and "b".', 'Keep `"a"` and `b`.'),
+            ('An unpaired " quote.', 'An unpaired " quote.'),
+            ('Three "a" and " b.', 'Three `a` and " b.'),
+            ('A "quote with `code` inside" ends.', "A `quote with  code  inside` ends."),
+            ("No quote here.", "No quote here."),
+        )
+        for text, expected in cases:
+            with self.subTest(text=text):
+                self.assertEqual(prose.quotes_to_backticks(text), expected)
+                self.assertEqual(len(expected), len(text))
+
+    def test_three_backticks_in_a_line_are_spaces(self) -> None:
+        self.assertEqual(
+            self.lines_of("a.py", "# The ```cpp block, then the ```text block.\n"),
+            ["The    cpp block, then the    text block."],
+        )
+
+    def test_a_block_ignore_is_blank(self) -> None:
+        text = "# Skip this.\n# Keep this.\n"
+        self.assertEqual(self.lines_of("a.py", text, Config(block_ignores=["Skip this."])), ["", "Keep this."])
+
+    def test_the_prose_has_one_line_for_each_line_of_the_source(self) -> None:
+        for name, text in (("a.py", MIT_HEAD), ("a.cpp", APACHE_HEAD)):
+            with self.subTest(name=name):
+                result = self.prose_of(name, text)
+                self.assertEqual(len(result.lines), len(text.splitlines()))
+                self.assertEqual(len(result.indents), len(text.splitlines()))
+
+
+@unittest.skipUnless(cli.find_vale(), "Vale is missing; run `tersely vale sync`")
+class ValeColumnTests(unittest.TestCase):
+    def alerts_of(self, name: str, text: str) -> list[prose.Alert]:
+        source = findings.read_source(name, text, Config())
+        assert source is not None
+        vale = cli.find_vale()
+        assert vale is not None
+        return prose.vale_alerts(vale, cli.prepare_vale_styles(vale), {name: prose.prose_lines(*source)})
+
+    def test_the_column_of_an_alert_is_the_column_of_the_match_in_the_source(self) -> None:
+        text = (
+            "# Do not leave out a step.\n"
+            "x = 1  # Do not leave out a step.\n"
+            "def f():\n"
+            '    """Do not leave out a step."""\n'
+            "    # A `code` span, then leave out.\n"
+            "        # Do not leave out a step.\n"
+            "é = 1  # Do not leave out a step.\n"
+        )
+        lines = text.splitlines()
+        alerts = self.alerts_of("a.py", text)
+        self.assertEqual([alert.line for alert in alerts], [1, 2, 4, 5, 6, 7])
+        for alert in alerts:
+            with self.subTest(line=alert.line):
+                self.assertEqual(lines[alert.line - 1][alert.column : alert.column + len("leave out")], "leave out")
+
+
+def no_vale_env(tmp: str) -> dict[str, str]:
+    """An environment where only git is on PATH and the cache of Tersely is empty."""
+    bin_dir = Path(tmp) / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    if not (bin_dir / "git").exists():
+        (bin_dir / "git").symlink_to(shutil.which("git") or "git")
+    return {"PATH": str(bin_dir), "XDG_CACHE_HOME": str(Path(tmp) / "cache")}
+
+
+@unittest.skipUnless(cli.find_vale(), "Vale is missing; run `tersely vale sync`")
+class ValeCommentTests(unittest.TestCase):
+    def repo(self, tmp: str, files: dict[str, str]) -> None:
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        for name, text in files.items():
+            (Path(tmp) / name).write_text(text, encoding="utf-8")
+
+    def lint(self, tmp: str, *argv: str, files: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        self.repo(tmp, files)
+        return run_lint_comments(tmp, "--all", *argv, vale=True)
+
+    def test_a_vale_finding_has_the_rule_id_the_path_and_the_line_of_the_source(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            text = "x = 1\ny = 2\nz = 3  # Do not leave out a step.\n"
+            proc = self.lint(tmp, files={"a.py": text})
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            message = "An idiomatic phrasal verb: 'leave out'. Use the one verb that states the action."
+            self.assertEqual(proc.stderr.splitlines(), [f"a.py:3: [PhrasalVerbs] {message}"])
+
+    def test_the_level_warning_is_a_warning_and_a_suggestion_is_not_shown(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = self.lint(tmp, files={"a.py": "# The file is read by the loader.\n# This is robust.\n"})
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(
+                proc.stderr.splitlines(),
+                ["a.py:1: warning: [PassiveVoice] STE: passive voice. Name the agent and use the active voice."],
+            )
+
+    def test_backticks_double_quotes_code_and_license_lines_are_not_checked(self) -> None:
+        text = (
+            "# SPDX-License-Identifier: MIT\n"
+            '# Do not "leave out" or `leave out` a step.\n'
+            "# ```\n"
+            "# leave out a step\n"
+            "# ```\n"
+            "x = 1  # noqa: E501 Do not read this.\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = self.lint(tmp, files={"a.py": text})
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stderr, "")
+
+    def test_a_directive_the_ignore_keys_and_warn_control_a_vale_finding(self) -> None:
+        text = "# tersely: ignore-next-line[PhrasalVerbs] the sample quotes a phrase\n# Do not leave out a step.\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.lint(tmp, files={"a.py": text}).returncode, 0)
+        bad = "# Do not leave out a step.\n"
+        cases = (
+            ('ignore = ["PhrasalVerbs"]\n', 0, ""),
+            ('[per-file-ignores]\n"a.*" = ["PhrasalVerbs"]\n', 0, ""),
+            ('exclude = ["a.py"]\n', 0, ""),
+            ('warn = ["PhrasalVerbs"]\n', 0, "a.py:1: warning: [PhrasalVerbs]"),
+            ('per-file-ignores = {"b.*" = ["PhrasalVerbs"]}\n', 1, "a.py:1: [PhrasalVerbs]"),
+        )
+        for config, status, shown in cases:
+            with self.subTest(config=config), tempfile.TemporaryDirectory() as tmp:
+                proc = self.lint(tmp, files={"a.py": bad, ".tersely.toml": config})
+                self.assertEqual(proc.returncode, status, proc.stderr)
+                self.assertIn(shown, proc.stderr)
+
+    def test_a_block_ignore_skips_a_license_header_for_the_structural_checks_and_for_vale(self) -> None:
+        # The semicolon is a structural finding, and `leave out` is a Vale finding.
+        head = "# Permission; you may leave out this notice.\n# The authors; and so on.\nx = 1\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = self.lint(tmp, files={"a.py": head})
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            self.assertIn("[PhrasalVerbs]", proc.stderr)
+            self.assertIn("[Semicolon]", proc.stderr)
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = self.lint(
+                tmp, files={"a.py": head, ".tersely.toml": "block-ignores = ['(?s)Permission.*authors.*?\\.']\n"}
+            )
+            self.assertEqual((proc.returncode, proc.stderr), (0, ""))
+
+    def test_a_license_header_has_findings_without_config_and_none_with_the_block_ignore(self) -> None:
+        for name, head, block in (("a.py", MIT_HEAD, MIT_BLOCK), ("a.cpp", APACHE_HEAD, APACHE_BLOCK)):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(self.lint(tmp, files={name: head}).returncode, 1)
+            with self.subTest(name=name, config=True), tempfile.TemporaryDirectory() as tmp:
+                config = f"block-ignores = ['{block}']\ntoken-ignores = ['{COPYRIGHT_LINE}']\n"
+                proc = self.lint(tmp, files={name: head, ".tersely.toml": config})
+                self.assertEqual((proc.returncode, proc.stderr), (0, ""))
+
+    def test_only_the_added_lines_are_checked_in_change_mode(self) -> None:
+        env = {
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@e",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@e",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            self.repo(tmp, {"a.py": "# Do not leave out a step.\n"})
+            subprocess.run(["git", "-C", tmp, "add", "."], check=True)
+            subprocess.run(["git", "-C", tmp, "commit", "-qm", "init"], check=True, env={**os.environ, **env})
+            (Path(tmp) / "a.py").write_text("# Do not leave out a step.\n# Do not carry on.\n", encoding="utf-8")
+            proc = run_lint_comments(tmp, vale=True)
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            self.assertEqual([line.split(" ", 1)[0] for line in proc.stderr.splitlines()], ["a.py:2:"])
+            hook = run_lint_comments(tmp, "--hook", "claude", stdin="{}", vale=True)
+            self.assertEqual(hook.returncode, 2, hook.stderr)
+            self.assertIn("a.py:2: [PhrasalVerbs]", hook.stderr)
+            self.assertNotIn("a.py:1:", hook.stderr)
+
+    def test_no_vale_skips_vale(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.repo(tmp, {"a.py": "# Do not leave out a step.\n"})
+            proc = run_lint_comments(tmp, "--all")
+            self.assertEqual((proc.returncode, proc.stderr), (0, ""))
+
+    def test_the_vale_rules_are_known_to_directives_and_the_configuration(self) -> None:
+        for rule in rules.VALE_RULES:
+            self.assertIsNone(suppress.directive_error(f"tersely: ignore[{rule}] the sample quotes a phrase"))
+        self.assertIsNotNone(suppress.directive_error("tersely: ignore[NoSuchRule] the sample quotes a phrase"))
+        with tempfile.TemporaryDirectory() as tmp:
+            self.repo(tmp, {".tersely.toml": 'warn = ["NoSuchRule"]\n'})
+            self.assertEqual(run_lint_comments(tmp, "--all", vale=True).returncode, 2)
+
+    def test_without_vale_the_structural_checks_run_and_one_note_is_printed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.repo(tmp, {"a.py": "# Do not leave out a step; here.\n"})
+            proc = run_lint_comments(tmp, "--all", vale=True, env_extra=no_vale_env(tmp))
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            lines = proc.stderr.splitlines()
+            self.assertEqual(len([line for line in lines if line.startswith("note:")]), 1, proc.stderr)
+            self.assertIn("a.py:1: [Semicolon]", proc.stderr)
+            self.assertNotIn("PhrasalVerbs", proc.stderr)
+            hook = run_lint_comments(tmp, "--hook", "claude", stdin="{}", vale=True, env_extra=no_vale_env(tmp))
+            self.assertEqual(hook.returncode, 2, hook.stderr)
+
+
+class ValeRuleNameTests(unittest.TestCase):
+    def test_the_vale_rules_are_the_rule_files_less_the_structural_ones(self) -> None:
+        stems = {file.stem for file in (ROOT / "vale" / "Tersely").glob("*.yml")}
+        self.assertLessEqual(set(rules.STRUCTURAL_VALE_RULES), stems)
+        self.assertEqual(set(rules.VALE_RULES), stems - set(rules.STRUCTURAL_VALE_RULES))
+        self.assertEqual(set(rules.VALE_DESCRIPTIONS), set(rules.VALE_RULES))
+        self.assertFalse(set(rules.VALE_RULES) & set(rules.RULES))
+
+    def test_directives_and_the_configuration_take_the_names_of_the_vale_rules(self) -> None:
+        self.assertEqual(
+            rules.SUPPRESSIBLE, [*(rule for rule in rules.RULES if rule != "Suppression"), *rules.VALE_RULES]
+        )
 
 
 if __name__ == "__main__":

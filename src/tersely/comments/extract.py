@@ -13,9 +13,7 @@ from pathlib import Path
 
 from tree_sitter_language_pack import Node, get_parser
 
-
-def matches(path: str, patterns: list[str]) -> bool:
-    return any(fnmatchcase(path, pat) for pat in patterns)
+from tersely.paths import matches
 
 
 @dataclass(frozen=True)
@@ -170,6 +168,26 @@ def scan(text: str, syntax: Syntax) -> dict[int, Comment]:
     return found
 
 
+METADATA_START = re.compile(r"# /// [a-zA-Z0-9-]+")
+METADATA_LINE = re.compile(r"#( .*)?")
+
+
+def mark_script_metadata(lines: list[str], found: dict[int, Comment]) -> None:
+    """Marks the lines of each inline script metadata block (PEP 723) as code.
+    The block holds TOML, not prose, from a `# /// TYPE` line to a `# ///` line."""
+    start = None
+    for index, line in enumerate(lines):
+        if start is None:
+            start = index if METADATA_START.fullmatch(line) else None
+        elif line == "# ///":
+            for number in range(start + 1, index + 2):
+                if number in found:
+                    found[number].code = True
+            start = None
+        elif not METADATA_LINE.fullmatch(line):
+            start = None
+
+
 def python_comments(text: str) -> dict[int, Comment]:
     found: dict[int, Comment] = {}
     try:
@@ -184,6 +202,7 @@ def python_comments(text: str) -> dict[int, Comment]:
             text_part = token.string[1:].removeprefix(" ")
             found[token.start[0]] = Comment(text_part, "#", after_code=after_code, column=column)
     lines = text.splitlines()
+    mark_script_metadata(lines, found)
     for node in ast.walk(tree):
         if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) or not node.body:
             continue
@@ -295,5 +314,6 @@ def comments_of(path: str, text: str) -> dict[int, Comment] | None:
             fenced = not fenced
             comment.code = True
             continue
-        comment.code = fenced or comment.text.startswith("    ") or comment.text.lstrip().startswith((">>>", "$ "))
+        indented = comment.text.startswith("    ") or comment.text.lstrip().startswith((">>>", "$ "))
+        comment.code = comment.code or fenced or indented
     return found

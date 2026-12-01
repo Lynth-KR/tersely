@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import tomllib
 from dataclasses import dataclass, field
@@ -29,9 +30,24 @@ class Config:
     per_file_ignores: dict[str, list[str]] = field(default_factory=dict)
     warn: list[str] = field(default_factory=list)
     line_length: int = 120
+    line_tags: list[str] = field(default_factory=list)
+    paragraph_tags: list[str] = field(default_factory=list)
+    block_ignores: list[str] = field(default_factory=list)
+    token_ignores: list[str] = field(default_factory=list)
 
 
-CONFIG_KEYS = ("exclude", "ignore", "line-length", "per-file-ignores", "trailers", "warn")
+CONFIG_KEYS = (
+    "block-ignores",
+    "exclude",
+    "ignore",
+    "line-length",
+    "line-tags",
+    "paragraph-tags",
+    "per-file-ignores",
+    "token-ignores",
+    "trailers",
+    "warn",
+)
 
 
 def string_list(value: object) -> bool:
@@ -65,9 +81,24 @@ def load_config(root: Path) -> Config:
     for key in data:
         if key not in CONFIG_KEYS:
             raise ValueError(f'unknown key "{key}" in {prefix}{path}: the keys are {", ".join(CONFIG_KEYS)}')
-    for key in ("exclude", "ignore", "trailers", "warn"):
+    for key in (
+        "block-ignores",
+        "exclude",
+        "ignore",
+        "line-tags",
+        "paragraph-tags",
+        "token-ignores",
+        "trailers",
+        "warn",
+    ):
         if key in data and not string_list(data[key]):
             raise ValueError(f"{prefix}{key} in {path} must be a list of strings")
+    for key in ("block-ignores", "token-ignores"):
+        for pattern in data.get(key, []):
+            try:
+                re.compile(pattern)
+            except re.error as err:
+                raise ValueError(f'invalid regular expression "{pattern}" in {prefix}{key} of {path}: {err}') from err
     for key in ("ignore", "warn"):
         for rule in data.get(key, []):
             if rule not in SUPPRESSIBLE:
@@ -90,4 +121,8 @@ def load_config(root: Path) -> Config:
         ignores,
         data.get("warn", []),
         line_length,
+        [tag.lstrip("@\\") for tag in data.get("line-tags", [])],
+        [tag.lstrip("@\\") for tag in data.get("paragraph-tags", [])],
+        data.get("block-ignores", []),
+        data.get("token-ignores", []),
     )

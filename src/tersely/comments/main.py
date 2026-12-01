@@ -7,6 +7,8 @@
     lint-comments --hook [MODE] check as an agent hook (claude or generic)
     lint-comments --list-rules  print each rule ID with a description, and exit
 
+The linter reads each comment once and runs Vale on the prose of the comments.
+If no Vale is available, it runs the structural checks only.
 Each finding is a line of the form `path:line: [Rule] message`.
 A finding of a rule in `warn` of the configuration has the form `path:line: warning: [Rule] message`.
 Only the other findings make the exit status 1.
@@ -25,8 +27,20 @@ from pathlib import Path
 
 from tersely.comments.changes import change, expand, files, git
 from tersely.comments.findings import check
-from tersely.comments.rules import RULES
+from tersely.comments.rules import RULES, VALE_RULES
 from tersely.config import git_root, load_config
+
+
+def vale_of() -> tuple[str, Path] | None:
+    """Returns the Vale binary and the StylesPath with the Tersely rules.
+    Returns None, with a note, if no Vale is available."""
+    from tersely import cli
+
+    vale_bin = cli.find_vale()
+    if vale_bin is None:
+        print("note: vale not found, so only the structural checks run: run `tersely vale sync`.", file=sys.stderr)
+        return None
+    return vale_bin, cli.prepare_vale_styles(vale_bin)
 
 
 def hook(root: Path, found: list[str], mode: str) -> int:
@@ -69,11 +83,12 @@ def main() -> int:
         help="run as an agent hook (claude or generic)",
     )
     parser.add_argument("--exclude", action="append", default=[], help="glob pattern to exclude")
+    parser.add_argument("--no-vale", action="store_true", help="run the structural checks only, not Vale")
     parser.add_argument("--list-rules", action="store_true", help="print each rule ID with its description")
     parser.add_argument("paths", nargs="*", help="with --all, the files and folders to check")
     args = parser.parse_args()
     if args.list_rules:
-        for rule, description in RULES.items():
+        for rule, description in {**RULES, **VALE_RULES}.items():
             print(f"{rule}: {description}")
         return 0
     root = git_root()
@@ -103,7 +118,12 @@ def main() -> int:
     except ValueError as err:
         print(f"error: {err}", file=sys.stderr)
         return 2
-    errors, warnings = check(root, paths, config)
+    vale = None if args.no_vale else vale_of()
+    try:
+        errors, warnings = check(root, paths, config, vale)
+    except RuntimeError as err:
+        print(f"note: {err}, so only the structural checks run", file=sys.stderr)
+        errors, warnings = check(root, paths, config)
     # A hook asks the agent to fix the errors only, so it does not show the warnings.
     if args.hook:
         return hook(root, errors, args.hook)

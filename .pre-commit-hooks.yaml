@@ -1,6 +1,6 @@
 - id: lint-comments
   name: tersely lint comments
-  description: Check code comments in staged files for tersely structural rules.
+  description: Check code comments in staged files for the tersely rules.
   entry: lint-comments --all
   language: python
   types: [text]

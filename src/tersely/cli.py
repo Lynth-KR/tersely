@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -19,6 +20,9 @@ import urllib.request
 import zipfile
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+
+from tersely import config
+from tersely.paths import data_root, files, matches
 
 VALE_VERSION = "3.29.0"
 VALE_SHA256 = {
@@ -39,7 +43,6 @@ DEFAULT_REASONING_EFFORT = {
     "codex": "low",
 }
 STOP_HOOK_ARGS = "lint comments --hook claude"
-CODE_GLOB = "*.{py,rs,c,h,cpp,hpp,cc,cxx,hh,hxx,go,ts,tsx,mts,cts,js,jsx,mjs,cjs,java,kt,kts,cs,swift,scala,rb,lua}"
 
 
 def pkg_version() -> str:
@@ -134,27 +137,50 @@ def install_vale(force: bool = False) -> Path:
 
 
 def vale_ini_text(styles_path: str, min_alert_level: str, packages: str | None = None) -> str:
+    """Returns a `.vale.ini` that checks the documents with the Tersely rules.
+    Tersely reads the comments of code files itself, so the file has no section for them."""
     pkg_line = f"Packages = {packages}\n" if packages else ""
     return (
-        f"StylesPath = {styles_path}\n"
-        f"MinAlertLevel = {min_alert_level}\n"
-        f"{pkg_line}\n"
-        "[*.md]\n"
-        "BasedOnStyles = Tersely\n\n"
-        f"[{CODE_GLOB}]\n"
-        "BasedOnStyles = Tersely\n"
-        "Tersely.SentenceLength = NO\n"
-        "Tersely.Semicolon = NO\n"
-        "Tersely.British = NO\n"
-        "Tersely.Modals = NO\n"
+        f"StylesPath = {styles_path}\nMinAlertLevel = {min_alert_level}\n{pkg_line}\n[*.md]\nBasedOnStyles = Tersely\n"
     )
 
 
-def data_root() -> Path:
-    packaged = Path(__file__).resolve().parent / "data"
-    if packaged.is_dir():
-        return packaged
-    return Path(__file__).resolve().parents[2]
+def prepare_vale_styles(vale_bin: str) -> Path:
+    """Returns a StylesPath that holds the Tersely rules."""
+    styles = vale_cache_dir() / "styles"
+    styles.mkdir(parents=True, exist_ok=True)
+    install_rules(data_root() / "vale" / "Tersely", styles / "Tersely")
+    return styles
+
+
+def tree_digest(folder: Path) -> str:
+    digest = hashlib.sha256()
+    for file in sorted(path for path in folder.rglob("*") if path.is_file()):
+        digest.update(file.relative_to(folder).as_posix().encode("utf-8") + b"\0" + file.read_bytes())
+    return digest.hexdigest()
+
+
+def install_rules(source: Path, rules: Path) -> None:
+    """Put a copy of the Tersely rules at `rules`, if the copy there differs from `source`.
+    Another run of Tersely can read `rules` at the same time.
+    So the new copy is staged next to it and moved in by a rename, and an equal copy is left as it is."""
+    digest = tree_digest(source)
+    stamp = rules / ".digest"
+    if stamp.is_file() and stamp.read_text(encoding="utf-8") == digest:
+        return
+    rules.parent.mkdir(parents=True, exist_ok=True)
+    staged = Path(tempfile.mkdtemp(prefix=".Tersely-new-", dir=rules.parent))
+    shutil.copytree(source, staged, dirs_exist_ok=True)
+    (staged / ".digest").write_text(digest, encoding="utf-8")
+    retired = Path(tempfile.mkdtemp(prefix=".Tersely-old-", dir=rules.parent))
+    with contextlib.suppress(FileNotFoundError):
+        rules.rename(retired / rules.name)
+    try:
+        staged.rename(rules)
+    except OSError:
+        # Another run moved its own copy in first, and that copy is the same.
+        shutil.rmtree(staged, ignore_errors=True)
+    shutil.rmtree(retired, ignore_errors=True)
 
 
 def render_skill(template: str, platform_name: str, model: str) -> str:
@@ -343,6 +369,8 @@ def run_lint_comments(args: argparse.Namespace) -> int:
         comments_argv.extend(["--exclude", pat])
     if getattr(args, "hook", None):
         comments_argv.extend(["--hook", args.hook])
+    if getattr(args, "no_vale", False):
+        comments_argv.append("--no-vale")
     if getattr(args, "list_rules", False):
         comments_argv.append("--list-rules")
     comments_argv.extend(getattr(args, "paths", []))
@@ -355,36 +383,64 @@ def run_lint_comments(args: argparse.Namespace) -> int:
         sys.argv = old_argv
 
 
+VALE_BATCH = 1000
+
+
+def vale_targets(given: list[str]) -> list[str]:
+    """Returns the paths that `lint vale` passes to Vale.
+    In a git repository, a folder becomes the files under it that git tracks or lists as new.
+    It omits the files that `exclude` of the configuration names.
+    Raise ValueError if the configuration is wrong."""
+    root = config.git_root()
+    if root is None:
+        return given or ["."]
+    exclude = config.load_config(root).exclude
+    inside, outside = [], []
+    for raw in given or ["."]:
+        relative = os.path.relpath(Path(raw).resolve(), root)
+        (outside if relative.startswith("..") else inside).append(relative)
+    names = files(root, *inside) if inside else []
+    return [*outside, *(os.path.relpath(root / name) for name in names if not matches(name, exclude))]
+
+
+def run_vale(cmd: list[str], targets: list[str]) -> int:
+    """Runs Vale on the targets in batches, so a long list does not pass the limit of a command line."""
+    failed = False
+    for start in range(0, len(targets), VALE_BATCH):
+        failed |= subprocess.run([*cmd, *targets[start : start + VALE_BATCH]], check=False).returncode != 0
+    return 1 if failed else 0
+
+
 def run_lint_vale(args: argparse.Namespace) -> int:
     vale_bin = find_vale()
     if not vale_bin:
         print("error: vale not found; run `tersely vale sync` first.", file=sys.stderr)
         return 1
-    vale_targets = getattr(args, "paths", []) or ["."]
+    try:
+        targets = vale_targets(getattr(args, "paths", []))
+    except ValueError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
+    if not targets:
+        return 0
     local_ini = Path(".vale.ini")
     if local_ini.is_file() and "Tersely" in local_ini.read_text(encoding="utf-8", errors="ignore"):
         cmd = [vale_bin]
         if getattr(args, "min_alert_level", None):
             cmd.extend(["--minAlertLevel", args.min_alert_level])
-        proc = subprocess.run([*cmd, *vale_targets], check=False)
-        return 1 if proc.returncode != 0 else 0
+        return run_vale(cmd, targets)
 
-    vale_styles = data_root() / "vale"
+    vale_styles = prepare_vale_styles(vale_bin)
     level = getattr(args, "min_alert_level", None) or "error"
     with tempfile.TemporaryDirectory() as tmp:
         ini_path = Path(tmp) / ".vale.ini"
         ini_path.write_text(vale_ini_text(str(vale_styles), level), encoding="utf-8")
-        proc = subprocess.run([vale_bin, "--config", str(ini_path), *vale_targets], check=False)
-    return 1 if proc.returncode != 0 else 0
+        return run_vale([vale_bin, "--config", str(ini_path)], targets)
 
 
 def cmd_lint_all(args: argparse.Namespace) -> int:
     rc_comments = run_lint_comments(args)
-    if getattr(args, "hook", None) or getattr(args, "no_vale", False):
-        return rc_comments
-    vale_bin = find_vale()
-    if not vale_bin:
-        print("note: vale not found; run `tersely vale sync` to enable Vale checks.", file=sys.stderr)
+    if getattr(args, "hook", None) or getattr(args, "no_vale", False) or not find_vale():
         return rc_comments
     rc_vale = run_lint_vale(args)
     return 1 if (rc_comments != 0 or rc_vale != 0) else 0
@@ -397,9 +453,9 @@ def cmd_vale_sync(args: argparse.Namespace) -> int:
         print(f"vale: installed at {vale_bin}")
     else:
         print(f"vale: using {vale_bin}")
+    prepare_vale_styles(vale_bin)
     if Path(".vale.ini").is_file():
-        proc = subprocess.run([vale_bin, "sync"], check=False)
-        return proc.returncode
+        return subprocess.run([vale_bin, "sync"], check=False).returncode
     return 0
 
 
@@ -536,7 +592,6 @@ def configured_trailers() -> frozenset[str]:
     """Reads `trailers` from the configuration at the repository root, as config.load_config reads it.
     Outside a repository, it returns no keys.
     Raise ValueError if the configuration is invalid."""
-    from tersely import config
 
     root = config.git_root()
     if root is None:
@@ -592,6 +647,7 @@ def main() -> int:
 
     p_lc = lint_sub.add_parser("comments", help="Run structural comment linter.")
     add_comments_args(p_lc)
+    p_lc.add_argument("--no-vale", action="store_true", help="Run the structural checks only, not Vale.")
     p_lc.add_argument("--list-rules", action="store_true", help="Print each rule ID with its description.")
     p_lc.add_argument("paths", nargs="*", help="Files or folders to check.")
     p_lc.set_defaults(func=run_lint_comments)

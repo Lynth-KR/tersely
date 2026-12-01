@@ -90,7 +90,7 @@ Then a second reader checks the form of the result.
    - Do not run a checker at the same time as the reviewer, or after it.
    - Run these checks in order, reading the result of each check before running the next one:
      - Run the project's formatter check (if configured).
-     - Run tersely (`tersely lint all --all <file>`, or `lint-comments --all <file>` and `vale` with your project config).
+     - Run tersely (`tersely lint all --all <file>`, or `lint-comments --all <file>` for the comments and `vale` with your project config for the documents).
 
 7. **Have a reviewer check the form of the batch.**
    This step is required for every batch.

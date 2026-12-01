@@ -7,15 +7,8 @@ import re
 import subprocess
 from pathlib import Path
 
-from tersely.comments.extract import matches, syntax_of, ts_language_of
-
-
-def files(root: Path, *paths: str) -> list[str]:
-    cmd = ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
-    if paths:
-        cmd.extend(["--", *paths])
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
-    return [p for p in proc.stdout.split("\0") if p]
+from tersely.comments.extract import syntax_of, ts_language_of
+from tersely.paths import files, matches
 
 
 def git(root: Path, *args: str) -> str:

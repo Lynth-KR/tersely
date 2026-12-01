@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: MIT
-# Metaphor standing in for mechanism.
+# Metaphor in place of mechanism.
 #
 # The failure this rule exists for:
 #
+# tersely: off[Metaphor] the quoted example is the failure that the rule flags
 #   "Reads as the provenance for the firm grain-matched against the fund.
 #    Load bearing against the user's request for firm context."
+# tersely: on
 #
 # Every word is English, but none of them say what the code does.
 # An agent reaches for analogy when it summarizes rather than explains.

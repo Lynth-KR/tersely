@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 
 from tersely.comments.extract import Comment
 from tersely.comments.rules import Finding, make_finding
@@ -39,6 +40,61 @@ DIRECTIVE = re.compile(
 )
 RUST_ALLOW = re.compile(r"#!?\[(allow|expect)\(")
 
+# A tag of a doc comment, such as `@param` or `\brief`, with an optional option list such as `[in]`.
+TAG = re.compile(r"^\s*([@\\])([A-Za-z][\w-]*)(\[[^\]]*\])?(?=\s|$)")
+# A paragraph tag starts a paragraph of prose, which continues on the next lines.
+# Any other tag is a line tag: its line is a unit of its own.
+PARAGRAPH_TAGS = frozenset(
+    {
+        "brief", "short", "details", "param", "tparam", "return", "returns", "result", "retval", "throw", "throws",
+        "exception", "pre", "post", "invariant", "note", "warning", "attention", "remark", "remarks", "todo", "bug",
+        "deprecated", "test", "apiNote", "implNote", "implSpec",
+    }
+)  # fmt: skip # one row holds many tag names, so the formatter must not put one on each line
+LINE_TAGS = frozenset(
+    {
+        "file", "class", "struct", "union", "namespace", "fn", "var", "def", "enum", "typedef", "package",
+        "interface", "ingroup", "defgroup", "addtogroup", "weakgroup", "name", "section", "subsection",
+        "subsubsection", "page", "subpage", "anchor", "ref", "overload", "internal", "endinternal", "cond", "endcond",
+        "author", "authors", "version", "since", "date", "copyright", "see", "sa", "serial", "serialField",
+        "inheritDoc", "hidden", "provides", "uses",
+    }
+)  # fmt: skip # one row holds many tag names, so the formatter must not put one on each line
+# The first word after these tags names what the paragraph is about, such as the parameter.
+# That word is not prose.
+NAMING_TAGS = frozenset({"param", "tparam", "retval", "throw", "throws", "exception"})
+
+
+@dataclass(frozen=True)
+class Tags:
+    """The tags of a project, beside the tags of Doxygen and Javadoc."""
+
+    line: frozenset[str] = frozenset()
+    paragraph: frozenset[str] = frozenset()
+
+
+def tag_of(text: str, tags: Tags) -> tuple[str | None, str]:
+    """Returns the kind of the tag that starts the comment text, "line" or "paragraph", and the text without the tag.
+    The kind is None if no tag starts the text.
+    A backslash starts a tag only if Tersely or the project knows the tag, because a backslash also escapes.
+    The project's tags come first, then the paragraph tags of Doxygen and Javadoc.
+    Any other tag is a line tag."""
+    found = TAG.match(text)
+    if not found:
+        return None, text
+    name = found.group(2)
+    known = tags.line | tags.paragraph | PARAGRAPH_TAGS | LINE_TAGS
+    if found.group(1) == "\\" and name not in known:
+        return None, text
+    rest = text[found.end() :].lstrip()
+    if name in NAMING_TAGS and name not in tags.line:
+        rest = rest.split(" ", 1)[1] if " " in rest else ""
+    if name in tags.line:
+        return "line", rest
+    if name in tags.paragraph or name in PARAGRAPH_TAGS:
+        return "paragraph", rest
+    return "line", rest
+
 
 def prose(text: str) -> str:
     return QUOTED.sub(" QUOTE ", SPAN.sub(" CODE ", text))
@@ -63,7 +119,7 @@ def line_problems(comment: Comment) -> list[tuple[str, str]]:
     return found
 
 
-def runs(comments: dict[int, Comment]) -> list[list[int]]:
+def runs(comments: dict[int, Comment], tags: Tags) -> list[list[int]]:
     groups: list[list[int]] = []
     last = None
     last_marker = None
@@ -73,12 +129,14 @@ def runs(comments: dict[int, Comment]) -> list[list[int]]:
             last = None
             last_marker = None
             continue
-        if comment.after_code:
+        kind, _ = tag_of(comment.text, tags)
+        if comment.after_code or kind == "line":
             groups.append([number])
             last = None
             last_marker = None
             continue
-        if last is None or number != last + 1 or comment.marker != last_marker or LIST_ITEM.match(comment.text):
+        new = last is None or number != last + 1 or comment.marker != last_marker
+        if new or LIST_ITEM.match(comment.text) or kind == "paragraph":
             groups.append([])
         groups[-1].append(number)
         last = number
@@ -86,14 +144,15 @@ def runs(comments: dict[int, Comment]) -> list[list[int]]:
     return groups
 
 
-def long_sentences(comments: dict[int, Comment], added: set[int] | None) -> list[Finding]:
+def long_sentences(comments: dict[int, Comment], added: set[int] | None, tags: Tags) -> list[Finding]:
     found = []
-    for group in runs(comments):
+    for group in runs(comments, tags):
         joined = ""
         ranges = []
         for number in group:
             start = len(joined)
-            joined += LIST_ITEM.sub("", prose(comments[number].text), count=1).strip() + " "
+            _, text = tag_of(comments[number].text, tags)
+            joined += LIST_ITEM.sub("", prose(text), count=1).strip() + " "
             ranges.append((start, len(joined), number))
         begin = 0
         for sentence in SENTENCE_END.split(joined):
@@ -109,11 +168,12 @@ def long_sentences(comments: dict[int, Comment], added: set[int] | None) -> list
     return found
 
 
-def full_line_runs(lines: list[str], comments: dict[int, Comment]) -> list[list[tuple[int, str]]]:
+def full_line_runs(lines: list[str], comments: dict[int, Comment], tags: Tags) -> list[list[tuple[int, str]]]:
     found: list[list[tuple[int, str]]] = []
     last: int | None = None
     last_marker: str | None = None
     in_item = False
+    in_tag = False
     for number in sorted(comments):
         comment = comments[number]
         if comment.marker in BLOCK_MARKERS:
@@ -126,21 +186,24 @@ def full_line_runs(lines: list[str], comments: dict[int, Comment]) -> list[list[
         verbatim = verbatim or text.lstrip().startswith(("|", "#", "```"))
         # A linter directive alone on its line, such as NOLINTEND, is not prose.
         verbatim = verbatim or bool(DIRECTIVE.match(text) and not DIRECTIVE.sub("", text).strip())
-        continues = (
-            in_item
-            and text.startswith("  ")
-            and not text.startswith("    ")
-            and last == number - 1
-            and comment.marker == last_marker
-        )
+        adjacent = last == number - 1 and comment.marker == last_marker
+        indented = text.startswith("  ") and not text.startswith("    ")
+        continues = adjacent and ((in_item and indented) or (in_tag and text.startswith(" ")))
         if verbatim or (text.startswith(" ") and not continues):
-            last, last_marker, in_item = None, None, False
+            last, last_marker, in_item, in_tag = None, None, False, False
             continue
+        kind, rest = tag_of(text, tags)
         if continues:
             found[-1].append((number, text.strip()))
-        elif last != number - 1 or comment.marker != last_marker or LIST_ITEM.match(text) or DIRECTIVE.match(text):
-            found.append([(number, text)])
+        elif kind == "line":
+            # A line tag is a run of its own, so the next line starts a run too.
+            found.append([(number, rest)])
+            last, last_marker, in_item, in_tag = None, None, False, False
+            continue
+        elif not adjacent or LIST_ITEM.match(text) or DIRECTIVE.match(text) or kind == "paragraph":
+            found.append([(number, rest if kind else text)])
             in_item = bool(LIST_ITEM.match(text))
+            in_tag = kind == "paragraph"
         else:
             found[-1].append((number, text))
         last = number
@@ -148,9 +211,11 @@ def full_line_runs(lines: list[str], comments: dict[int, Comment]) -> list[list[
     return found
 
 
-def line_breaks(lines: list[str], comments: dict[int, Comment], added: set[int] | None, width: int) -> list[Finding]:
+def line_breaks(
+    lines: list[str], comments: dict[int, Comment], added: set[int] | None, width: int, tags: Tags
+) -> list[Finding]:
     found = []
-    for run in full_line_runs(lines, comments):
+    for run in full_line_runs(lines, comments, tags):
         joined = ""
         ends = []
         for number, text in run:
@@ -188,7 +253,7 @@ def long_lines(lines: list[str], comments: dict[int, Comment], added: set[int] |
     found = []
     for number, comment in sorted(comments.items()):
         line = lines[number - 1].rstrip()
-        if len(line) <= width or (added is not None and number not in added):
+        if len(line) <= width or comment.code or (added is not None and number not in added):
             continue
         start = comment.column if comment.after_code else len(line) - len(line.lstrip())
         if start >= width:
