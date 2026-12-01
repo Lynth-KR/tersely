@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+# American spelling.
+extends: existence
+message: "'%s' is British spelling: use the American spelling."
+level: error
+ignorecase: true
+tokens:
+  - '\w*(?:colour|flavour|behaviour|favour|honour|labour|neighbour|harbour)\w*'
+  - 'centres?|fibres?|metres?|litres?|licences?|analys(?:e|ed|es|ing)|catalogues?|greys?|artefacts?'
+  - 'model(?:led|ling)|label(?:led|ling)|travel(?:led|ling)|cancel(?:led|ling)|programmes?'
+  - '(?:initiali|normali|seriali|deseriali|optimi|organi|recogni|reali|minimi|maximi|utili|summari|customi|prioriti|visuali|synchroni|categori|emphasi|standardi|tokeni|parameteri)s(?:e|ed|es|ing|ation|ations|er|ers)'

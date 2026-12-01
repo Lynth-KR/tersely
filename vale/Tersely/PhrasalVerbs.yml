@@ -1,0 +1,113 @@
+# SPDX-License-Identifier: MIT
+# Avoid idiomatic phrasal verbs.
+# Use the one verb that states the action.
+# Each token is a verb, up to two non-prepositional words, and a particle whose meaning is not the two words' meaning.
+# The one verb to use instead is in the comment of each token.
+extends: existence
+message: "An idiomatic phrasal verb: '%s'. Use the one verb that states the action."
+level: error
+ignorecase: true
+nonword: true
+tokens:
+  - '\b(?:leave|leaves|left|leaving)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # omit, exclude
+  - '\b(?:leave|leaves|left|leaving)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?off\b'  # omit
+  - '\b(?:carry|carries|carried|carrying)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # perform
+  - '\b(?:carry|carries|carried|carrying)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?on\b'  # continue
+  - '\b(?:carry|carries|carried|carrying)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?over\b'  # keep
+  - '\b(?:set|sets|setting)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # configure, create
+  - '\b(?:set|sets|setting)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?off\b'  # separate
+  - '\b(?:set|sets|setting)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?aside\b'  # reserve
+  - '\b(?:go|goes|went|gone|going)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?on\b'  # continue
+  - '\b(?:go|goes|went|gone|going)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?over\b'  # examine
+  - '\b(?:go|goes|went|gone|going)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?through\b'  # examine, pass
+  - '\b(?:go|goes|went|gone|going)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?away\b'  # disappear
+  - '\b(?:go|goes|went|gone|going)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?back\b'  # return
+  - '\b(?:find|finds|found|finding)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # learn, determine
+  - '\b(?:figure|figures|figured|figuring)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # determine
+  - '\b(?:point|points|pointed|pointing)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # state
+  - '\b(?:turn|turns|turned|turning)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # prove, become
+  - '\b(?:turn|turns|turned|turning)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # appear
+  - '\b(?:turn|turns|turned|turning)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?on\b'  # enable
+  - '\b(?:turn|turns|turned|turning)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?off\b'  # disable
+  - '\b(?:end|ends|ended|ending)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # become
+  - '(?<!-)\b(?:make|makes|made|making)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # invent, form
+  - '\b(?:give|gives|gave|given|giving)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # stop
+  - '\b(?:give|gives|gave|given|giving)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?way\b'  # yield
+  - '\b(?:give|gives|gave|given|giving)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?back\b'  # return
+  - '\b(?:take|takes|took|taken|taking)\s+(?!precedence\s+over\b)(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?over\b'  # replace
+  - '\b(?:take|takes|took|taken|taking)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?on\b'  # accept
+  - '\b(?:break|breaks|broke|broken|breaking)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?down\b'  # divide, fail
+  - '\b(?:break|breaks|broke|broken|breaking)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # divide
+  - '\b(?:bring|brings|brought|bringing)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # raise
+  - '\b(?:bring|brings|brought|bringing)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?about\b'  # cause
+  - '\b(?:put|puts|putting)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?off\b'  # delay
+  - '\b(?:put|puts|putting)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?together\b'  # assemble
+  - '\b(?:look|looks|looked|looking)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # find
+  - '\b(?:look|looks|looked|looking)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?into\b'  # investigate
+  - '\b(?:look|looks|looked|looking)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?over\b'  # examine
+  - '\b(?:fill|fills|filled|filling)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?in\b'  # complete
+  - '\b(?:fill|fills|filled|filling)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # complete
+  - '\b(?:run|runs|ran|running)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?into\b'  # meet
+  - '\b(?:run|runs|ran|running)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?over\b'  # exceed
+  - '\b(?:run|runs|ran|running)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?through\b'  # examine
+  - '\b(?:check|checks|checked|checking)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # examine
+  - '\b(?:sort|sorts|sorted|sorting)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # resolve
+  - '\b(?:work|works|worked|working)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # compute, resolve
+  - '\b(?:shut|shuts|shutting)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?down\b'  # stop
+  - '\b(?:stand|stands|stood|standing)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?for\b'  # mean
+  - '\b(?:stand|stands|stood|standing)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?in\b'  # replace
+  - '\b(?:stand|stands|stood|standing)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # differ
+  - '\b(?:keep|keeps|kept|keeping)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # maintain
+  - '\b(?:keep|keeps|kept|keeping)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?on\b'  # continue
+  - '\b(?:let|lets|letting)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?go\b'  # release, relax
+  - '\b(?:drop|drops|dropped|dropping)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # stop
+  - '\b(?:boil|boils|boiled|boiling)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?down\b'  # reduce
+  - '\b(?:build|builds|built|building)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # accumulate
+  - '\b(?:pick|picks|picked|picking)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # take, read
+  - '\b(?:wrap|wraps|wrapped|wrapping)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # finish
+  - '\b(?:spell|spells|spelled|spelling)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # state
+  - '\b(?:write|writes|wrote|written|writing)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b(?!\s+of\b)'  # write, state
+  - '\b(?:rule|rules|ruled|ruling)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # exclude
+  - '\b(?:single|singles|singled|singling)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # select
+  - '\b(?:phase|phases|phased|phasing)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # remove
+  - '\b(?:come|comes|came|coming)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?across\b'  # find
+  - '\b(?:come|comes|came|coming)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # arise
+  - '\b(?:come|comes|came|coming)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # appear
+  - '\b(?:deal|deals|dealt|dealing)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?with\b'  # handle
+  - '\b(?:hand|hands|handed|handing)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?over\b'  # pass
+  - '\b(?:lay|lays|laid|laying)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # arrange
+  - '\b(?:line|lines|lined|lining)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # align
+  - '\b(?:fall|falls|fell|fallen|falling)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?back\b'  # use as the fallback
+  - '\b(?:show|shows|showed|shown|showing)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # appear
+  - '\b(?:clean|cleans|cleaned|cleaning)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # remove
+  - '\b(?:split|splits|splitting)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # divide
+  - '\b(?:sum|sums|summed|summing)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # summarize
+  - '\b(?:add|adds|added|adding)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # sum
+  - '\b(?:add|adds|added|adding)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?together\b'  # sum
+  - '\b(?:cut|cuts|cutting)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?off\b'  # remove, truncate
+  - '\b(?:cut|cuts|cutting)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # remove
+  - '\b(?:throw|throws|threw|thrown|throwing)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?away\b'  # discard
+  - '\b(?:stick|sticks|stuck|sticking)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?to\b'  # follow
+  - '\b(?:settle|settles|settled|settling)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?on\b'  # choose
+  - '\b(?:kick|kicks|kicked|kicking)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?in\b'  # start
+  - '\b(?:kick|kicks|kicked|kicking)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?off\b'  # start
+  - '\b(?:hold|holds|held|holding)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # delay
+  - '\b(?:hold|holds|held|holding)\s+on\b'  # wait
+  - '\b(?:spin|spins|spun|spinning)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # start, launch, create
+  - '\b(?:spin|spins|spun|spinning)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?down\b'  # stop, terminate
+  - '\b(?:roll|rolls|rolled|rolling)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # deploy, release
+  - '\b(?:roll|rolls|rolled|rolling)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?back\b'  # revert, restore
+  - '\b(?:scale|scales|scaled|scaling)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # increase, expand
+  - '\b(?:scale|scales|scaled|scaling)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?down\b'  # decrease, reduce
+  - '\b(?:back|backs|backed|backing)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # copy, archive, support
+  - '\b(?:wire|wires|wired|wiring)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # connect, integrate
+  - '\b(?:hook|hooks|hooked|hooking)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?up\b'  # connect, integrate
+  - '\b(?:plug|plugs|plugged|plugging)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?in\b'  # connect, insert
+  - '\b(?:swap|swaps|swapped|swapping)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # replace
+  - '\b(?:strip|strips|stripped|stripping)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # remove
+  - '\b(?:weed|weeds|weeded|weeding)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # remove, eliminate
+  - '\b(?:narrow|narrows|narrowed|narrowing)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?down\b'  # limit, reduce, isolate
+  - '\b(?:zero|zeroes|zeroed|zeroing)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?in\b'  # focus
+  - '\b(?:iron|irons|ironed|ironing)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # resolve, fix
+  - '\b(?:opt|opts|opted|opting)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?in\b'  # join, subscribe, enable
+  - '\b(?:opt|opts|opted|opting)\s+(?:(?!(?:with|from|by|to|in|on|at|for|of|into|as|than|and|or|if|when|that|which)\b)\w+\s+){0,2}?out\b'  # leave, unsubscribe, disable

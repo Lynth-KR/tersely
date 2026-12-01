@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT
+# a sentence that describes has 25 words at most.
+extends: occurrence
+message: "A sentence of %d words: a sentence has 25 words at most."
+level: error
+scope: sentence
+max: 25
+token: '[\w''’-]+'

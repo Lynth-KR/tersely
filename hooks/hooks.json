@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uvx tersely@0.0.1 lint comments --hook claude"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# Formal connectives that generated prose uses at every paragraph boundary.
+# One of them is fine, but they cluster.
+extends: existence
+message: "Stock connective: '%s'."
+level: suggestion
+nonword: true
+tokens:
+  - '\b(?:Moreover|Furthermore|Additionally|Notably|Importantly|Consequently|Nevertheless|Nonetheless),'
+  - '\bAt\s+its\s+core,'
+  - '\bUltimately,'
+  - '\bThat\s+said,'
+  - '\bWith\s+that\s+in\s+mind,'

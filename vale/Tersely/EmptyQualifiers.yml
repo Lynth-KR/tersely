@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT
+# Adjectives that narrow nothing.
+#
+# In "Returns the appropriate handler for the given request", which handler is meant?
+# Appropriate to what?
+# The qualifier is there because the sentence felt short, not because it carries a constraint.
+# If you delete the adjective, the sentence means exactly the same thing.
+# That is the tell.
+extends: existence
+message: "Empty qualifier: '%s'. It narrows nothing. Name the actual constraint."
+level: error
+ignorecase: true
+nonword: true
+tokens:
+  - '\bthe\s+(?:given|appropriate|relevant|necessary|proper|desired)\s+\w+'
+  - '\bany\s+necessary\s+\w+'
+  - '\bvarious\s+(?!reasons\b)\w+'
+  - '\bas\s+(?:appropriate|needed)\b'
+  - '\bif\s+applicable\b'
+  - '\bwhere\s+appropriate\b'
+  - '\bproperly\s+(?:configured|formatted|initialized|handled)\b'

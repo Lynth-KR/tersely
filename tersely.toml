@@ -1,0 +1,14 @@
+# tersely agent configuration.
+# Edit this file to choose which platforms, reviewer models and reasoning efforts `scripts/sync-agents.py` generates.
+# Codex and Antigravity read the same skill file under `.agents/skills/`.
+
+[agents]
+targets = ["claude", "codex", "antigravity"]
+
+[agents.reviewer]
+claude = "haiku"
+codex = "gpt-6-luna"
+antigravity = "inherit"
+
+[agents.reasoning_effort]
+codex = "low"

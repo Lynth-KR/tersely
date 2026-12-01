@@ -1,0 +1,51 @@
+[project]
+name = "tersely"
+version = "0.0.1"
+description = "Terse, unambiguous English for technical docs and code comments: Vale rules, tree-sitter comment linter, and agent skills."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "NOTICE", "LICENSES/*"]
+requires-python = ">=3.11"
+authors = [
+  { name = "Lynth-KR", email = "70673809+Lynth-KR@users.noreply.github.com" },
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Quality Assurance",
+  "Topic :: Text Processing :: Linguistic",
+]
+dependencies = [
+  "tree-sitter-language-pack>=0.7.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/Lynth-KR/tersely"
+Repository = "https://github.com/Lynth-KR/tersely"
+Issues = "https://github.com/Lynth-KR/tersely/issues"
+
+[project.scripts]
+tersely = "tersely.cli:main"
+lint-comments = "tersely.lint_comments:main"
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tersely"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"vale/Tersely" = "tersely/data/vale/Tersely"
+"ai" = "tersely/data/ai"
+
+[tool.pyrefly]
+project-includes = ["src", "scripts", "tests"]
+search-path = ["src", "."]
+preset = "basic"

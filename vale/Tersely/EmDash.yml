@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT
+# Use commas, parentheses, or a new sentence instead of em dashes.
+extends: existence
+message: "Do not use an em dash. Use commas, parentheses, or a new sentence."
+level: error
+nonword: true
+tokens:
+  - '—'

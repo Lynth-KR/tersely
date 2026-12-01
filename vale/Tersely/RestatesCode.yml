@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+# Docstrings and comments that paraphrase the line below them.
+#
+# A comment earns its place by saying something that the code cannot say.
+# For example, it says why the code takes this approach, what breaks otherwise, or which constraint forced the shape.
+# A comment that re-reads the signature in prose costs a line and pays nothing.
+extends: existence
+message: "Restates the code: '%s'. Say why, not what/how."
+level: error
+ignorecase: true
+nonword: true
+tokens:
+  # A sentence such as "This function returns ..." repeats the signature.
+  - '(?<!that\s)\bThis\s+(?:function|method|class|helper|module|file|script|property|field)\s+(?:is\s+responsible\s+for\s+|simply\s+|just\s+)?(?:return(?:s|ing)?|tak(?:e|es|ing)|accept(?:s|ing)?|do(?:es|ing)?(?!\s+(?:neither|not)\b)|handl(?:e|es|ing)|manag(?:e|es|ing)|perform(?:s|ing)?|provid(?:e|es|ing)|allow(?:s|ing)?|enabl(?:e|es|ing)|represent(?:s|ing)?|stor(?:e|es|ing)|hold(?:s|ing)?)\b'
+  - '\b(?:Helper|Utility|Convenience)\s+(?:function|method|class|type)\b'
+  - '\bA\s+(?:simple|small|thin|lightweight)\s+wrapper\s+(?:around|for|over)\b'
+  - '\b(?:Simply|Just)\s+returns?\b'
+  # Narration of control flow that is visible on the next line.
+  - '\b(?:Loop\s+through|Iterate\s+over)\s+(?:the|each|all|every)\b'
+  - '\bCreate\s+a\s+new\s+instance\s+of\b'
+  - '\b(?:Set|Get)\s+the\s+value\s+of\b'
+  - '\bInitializ(?:e|es|ing)\s+the\s+\w+\s+(?:variable|field|list|array|dictionary|map)\b'
+  - '\bReturn\s+the\s+result\b'
+  - '\bIncrement\s+(?:the\s+)?\w+\s+by\s+(?:one|1)\b'

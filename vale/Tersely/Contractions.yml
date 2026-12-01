@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+# Do not use contractions, because non-native readers parse expanded forms reliably.
+# A possessive 's (such as "recipe's") is excluded.
+# Only the 's contractions of pronouns and "let's" match.
+extends: existence
+message: "Expand the contraction '%s'."
+level: error
+ignorecase: true
+nonword: true
+tokens:
+  - '\b\w+n[''’]t\b'
+  - '\b\w+[''’](?:re|ve|ll|d)\b'
+  - '\b(?:it|that|there|here|what|who|he|she|let)[''’]s\b'
+  - '\b(?:I|you|we|they)[''’](?:m|re|ve|ll|d)\b'

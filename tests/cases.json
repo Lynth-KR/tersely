@@ -1,0 +1,247 @@
+{
+  "Ambiguity": {
+    "positive": [
+      "Pass a font and/or a recipe.",
+      "Check the headers, tables, etc."
+    ],
+    "negative": [
+      "Edit src/engine/main.rs first.",
+      "Read docs/dev/writing.md before committing.",
+      "Read /etc/hosts before connecting."
+    ]
+  },
+  "Anthropomorphism": {
+    "positive": [
+      "The parser wants a trailing newline.",
+      "This module is responsible for glyph layout."
+    ],
+    "negative": [
+      "The parser fails without a trailing newline.",
+      "This module computes glyph layout."
+    ]
+  },
+  "Assistant": {
+    "positive": [
+      "Great catch! I hope this helps.",
+      "Feel free to ask if you have any questions."
+    ],
+    "negative": [
+      "Fix the off-by-one bound in the loop."
+    ]
+  },
+  "British": {
+    "positive": [
+      "Normalize the colour and behaviour.",
+      "The centre of the glyph is cached."
+    ],
+    "negative": [
+      "Normalize the color and behavior.",
+      "The center of the glyph is cached."
+    ]
+  },
+  "Ceremony": {
+    "positive": [
+      "Note that the cache clears on restart.",
+      "Under the hood, the solver runs twice."
+    ],
+    "negative": [
+      "The cache clears on restart.",
+      "The solver runs twice."
+    ]
+  },
+  "Contractions": {
+    "positive": [
+      "Do not assume it's empty.",
+      "We'll skip files that don't match."
+    ],
+    "negative": [
+      "Check the recipe's output and the user's font.",
+      "Do not assume it is empty."
+    ]
+  },
+  "EmDash": {
+    "positive": [
+      "Use commas — not dashes."
+    ],
+    "negative": [
+      "Use commas, not dashes."
+    ]
+  },
+  "EmptyQualifiers": {
+    "positive": [
+      "Select the appropriate handler for the given request.",
+      "Format the output as needed."
+    ],
+    "negative": [
+      "Select the HTTP handler for the POST request.",
+      "Format the output as UTF-8."
+    ]
+  },
+  "Headers": {
+    "positive": [
+      "## Why Caching Matters",
+      "## Mastering Font Merging"
+    ],
+    "negative": [
+      "## Cache Eviction Policy",
+      "## Merging Two Fonts"
+    ]
+  },
+  "Hedging": {
+    "positive": [
+      "Generally speaking, this path is faster.",
+      "Ideally, the buffer stays small."
+    ],
+    "negative": [
+      "This path runs in constant time.",
+      "Keep the buffer under 4 KB."
+    ]
+  },
+  "Metaphor": {
+    "positive": [
+      "You can think of this queue as a ring.",
+      "This field acts as a lock."
+    ],
+    "negative": [
+      "This queue stores items in a fixed-size ring.",
+      "This field guards concurrent writes.",
+      "The parser reads the value as a float.",
+      "The parser reads the header as an integer.",
+      "Store a sentinel byte at the end."
+    ]
+  },
+  "Modals": {
+    "positive": [
+      "The caller should validate the input.",
+      "This step may fail on missing files."
+    ],
+    "negative": [
+      "The caller must validate the input.",
+      "This step can fail on missing files.",
+      "Released in May 2026."
+    ]
+  },
+  "NegativeParallelism": {
+    "positive": [
+      "It is not just a linter — it is a workflow.",
+      "This is not only faster but also safer."
+    ],
+    "negative": [
+      "This linter checks style and reports errors.",
+      "This value is not the user's setting. It is cleared on reset.",
+      "The pointer is not null. It is the head of the list."
+    ]
+  },
+  "Overused": {
+    "positive": [
+      "Leverage a robust pipeline to streamline builds."
+    ],
+    "negative": [
+      "Use a single pipeline to speed up builds.",
+      "Replace spaces with an underscore.",
+      "Identifier names allow underscores."
+    ]
+  },
+  "PassiveVoice": {
+    "positive": [
+      "The glyph is drawn by FreeType.",
+      "The files were written to disk."
+    ],
+    "negative": [
+      "FreeType draws the glyph.",
+      "The engine writes the files to disk.",
+      "It is a named set.",
+      "The value is needed here.",
+      "The model and solver are gone."
+    ]
+  },
+  "PhrasalVerbs": {
+    "positive": [
+      "Set up the build directory.",
+      "Set it up before running tests.",
+      "Set the flag up before running tests.",
+      "Put the release off until Monday.",
+      "We carried out the measurement."
+    ],
+    "negative": [
+      "Move each edge out of the cell.",
+      "Two items were left with none out of four.",
+      "User rules take precedence over defaults.",
+      "These tables hold data on each glyph.",
+      "Pass --made-up to filter generated names.",
+      "Count items in a list and avoid write out of bounds."
+    ]
+  },
+  "RestatesCode": {
+    "positive": [
+      "This function returns the merged font.",
+      "Iterate over all glyphs in the table."
+    ],
+    "negative": [
+      "Return early because an empty table breaks FreeType.",
+      "Skip the record that this function returns.",
+      "This function does neither, because callers expect raw units."
+    ]
+  },
+  "SelfPraise": {
+    "positive": [
+      "Split this helper for better readability.",
+      "Handle missing keys gracefully."
+    ],
+    "negative": [
+      "Return an error when a key is missing."
+    ]
+  },
+  "Semicolon": {
+    "positive": [
+      "Build the engine; then run the tests."
+    ],
+    "negative": [
+      "Build the engine, then run the tests."
+    ]
+  },
+  "SentenceLength": {
+    "positive": [
+      "One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four twenty-five twenty-six."
+    ],
+    "negative": [
+      "Keep each sentence under twenty-five words so readers parse it quickly."
+    ]
+  },
+  "Transitions": {
+    "positive": [
+      "Moreover, the cache persists across runs.",
+      "That said, the parser rejects empty input."
+    ],
+    "negative": [
+      "The cache persists across runs.",
+      "The parser rejects empty input."
+    ]
+  },
+  "Tricolon": {
+    "positive": [
+      "The parser runs quickly, cleanly, and reliably."
+    ],
+    "negative": [
+      "The parser validates headers, tables, and glyphs."
+    ]
+  },
+  "VagueReasons": {
+    "positive": [
+      "Skip this check for performance reasons.",
+      "Keep the old flag for legacy reasons."
+    ],
+    "negative": [
+      "Skip this check because hashing 10,000 glyphs takes 400 ms."
+    ]
+  },
+  "Vocabulary": {
+    "positive": [
+      "Let's dive in and unlock the power of fonts.",
+      "This change is a game-changer."
+    ],
+    "negative": [
+      "Read the configuration and load each font."
+    ]
+  }
+}

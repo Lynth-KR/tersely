@@ -1,0 +1,13 @@
+- id: lint-comments
+  name: tersely lint comments
+  description: Check code comments in staged files for tersely structural rules.
+  entry: lint-comments --all
+  language: python
+  types: [text]
+
+- id: check-msg
+  name: tersely check-msg
+  description: Check commit message prose against tersely rules.
+  entry: tersely check-msg
+  language: python
+  stages: [commit-msg]

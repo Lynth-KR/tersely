@@ -1,0 +1,14 @@
+{
+  "name": "tersely",
+  "owner": {
+    "name": "Lynth-KR"
+  },
+  "description": "Terse, unambiguous English for technical docs and code comments.",
+  "plugins": [
+    {
+      "name": "tersely",
+      "source": "./",
+      "description": "Terse, unambiguous English comment audit skill, structural linter, and Vale rules."
+    }
+  ]
+}

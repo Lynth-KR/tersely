@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+# The allowed modal verbs are can, will and must.
+extends: existence
+message: "The modal verb '%s': use can, will or must."
+level: error
+ignorecase: false
+nonword: true
+tokens:
+  - '\b[Ss]hould\b'
+  - '\b[Ww]ould\b'
+  - '\bmay\b'
+  - '\b[Mm]ight\b'
+  - '\b[Cc]ould\b'
+  - '\b[Ss]hall\b'

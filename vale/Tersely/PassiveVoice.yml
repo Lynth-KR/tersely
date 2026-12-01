@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+# ASD-STE100: use the active voice in procedures, and prefer it in descriptive text.
+# The rule matches a be-verb followed by a past participle.
+# It excludes determiners between the be-verb and the participle, and pure participial adjectives.
+extends: sequence
+message: "STE: passive voice. Name the agent and use the active voice."
+level: warning
+tokens:
+  - pattern: '(?i)\b(?:am|is|are|was|were|be|been|being)\b'
+  - tag: VBN
+    skip: 1
+    pattern: '(?i)^(?!(?:gone|needed|preferred|deprecated|disabled|enabled|supported|unknown)$).*'
+exceptions:
+  - '\b(?:am|is|are|was|were|be|been|being)\s+(?:a|an|the|this|that|its|our|their|each|every|no|any)\b'
