@@ -32,7 +32,6 @@ Issues = "https://github.com/Lynth-KR/tersely/issues"
 
 [project.scripts]
 tersely = "tersely.cli:main"
-lint-comments = "tersely.comments.main:main"
 
 [build-system]
 requires = ["hatchling>=1.26"]
@@ -50,7 +49,6 @@ only-include = [
   "NOTICE",
   "LICENSES",
   "REUSE.toml",
-  "tersely.toml",
   "ruff.toml",
 ]
 

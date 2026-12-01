@@ -39,7 +39,7 @@ def directive_error(text: str) -> str | None:
         if name == "Suppression":
             return "a Suppression finding cannot be suppressed"
         if name not in SUPPRESSIBLE:
-            return f'tersely: {form["kind"]} names "{name}", which is not a rule ID: see --list-rules'
+            return f'tersely: {form["kind"]} names "{name}", which is not a rule ID: see `tersely rules`'
     if not has_words(form["reason"]):
         return f"tersely: {form['kind']} needs a reason of at least three words"
     return None

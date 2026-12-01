@@ -85,7 +85,7 @@ Then a second reader checks the form of the result.
    In that case, search the comment text of the added lines for them.
    For example, search added lines for characters outside ASCII with Python or `git diff -U0`.
    - Every checker must report no `error` finding before you call the reviewer.
-   - If a finding of `lint-comments` is wrong, suppress it with a directive, such as `tersely: ignore[Rule] <reason>`, and give the reason.
+   - If a finding of Tersely is wrong, suppress it with a directive, such as `tersely: ignore[Rule] <reason>`, and give the reason.
      Never twist a correct comment to satisfy a wrong finding.
    - A `PassiveVoice` warning marks a candidate, not a fault.
      If the project's rules say when a passive is correct, follow them.
@@ -96,10 +96,10 @@ Then a second reader checks the form of the result.
    - Do not run a checker at the same time as the reviewer, or after it.
    - Run these checks in order, reading the result of each check before running the next one:
      - Run the project's formatter check (if configured).
-     - Run tersely (`tersely lint all --all <file>`, or `lint-comments --all <file>` for the comments and `vale` with your project config for the documents).
+     - Run `tersely check <file>...` on the changed files, for their comments and for the Markdown files.
 
 7. **Have a reviewer check the form of the batch.**
-   This step is required for every batch.
+   Do this step for every batch.
    - If a `comment-reviewer` subagent is available, start it with the template below.
      Otherwise, read the rule files again and do a second full pass over the batch.
    - The reviewer reads each comment and only the few lines of code under it.
@@ -116,7 +116,7 @@ Then a second reader checks the form of the result.
    - If a call gives no finding that you confirm, stop.
      After the third call, also stop.
    - If the third call gives confirmed findings, fix them and check the fixes.
-     Then say in the report that the limit was reached.
+     Then say in the report that you reached the limit.
    - If no subagent tool is available, read the rule files again and do a second full pass over the batch.
      In the report, say that no reviewer was available.
 

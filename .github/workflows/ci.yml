@@ -37,8 +37,7 @@ jobs:
       - name: Run tersely on repository
         run: |
           tersely --version
-          tersely lint comments --all src scripts tests vale
-          tersely lint vale --min-alert-level error README.md
+          tersely check src scripts tests vale README.md
       - name: Run unit tests
         run: python3 -m unittest discover -s tests -v
       - name: Run Vale rule tests

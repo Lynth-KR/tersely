@@ -27,8 +27,7 @@ Run these checks:
 python3 scripts/sync-agents.py --check
 python3 -m unittest discover -s tests
 python3 tests/run_tests.py
-tersely lint comments --all src scripts tests vale
-tersely lint vale README.md
+tersely check src scripts tests vale README.md
 ```
 
 [dco]: https://developercertificate.org/

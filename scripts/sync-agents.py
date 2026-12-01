@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Sync vendor-neutral AI sources in ai/ to platform adapters configured in tersely.toml.
+"""Sync vendor-neutral AI sources in ai/ to platform adapters configured in scripts/agents.toml.
 
 The sync also deletes each file under the generated folders that no source produces, and --check reports it.
 It also writes the version of tersely into `.claude-plugin/plugin.json`, and keeps every other byte of that file."""
@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "src"))
 cli = importlib.import_module("tersely.cli")
 
 AI_DIR = ROOT / "ai"
-CONFIG_PATH = ROOT / "tersely.toml"
+CONFIG_PATH = ROOT / "scripts" / "agents.toml"
 PLUGIN_PATH = ROOT / ".claude-plugin" / "plugin.json"
 DEFAULT_TARGETS = list(cli.PLATFORMS)
 
@@ -33,7 +33,7 @@ def load_config() -> tuple[list[str], dict[str, str], dict[str, str]]:
     targets = list(agents_cfg.get("targets", DEFAULT_TARGETS))
     unknown = [t for t in targets if t not in cli.PLATFORMS]
     if unknown:
-        raise SystemExit(f"error: unknown target in tersely.toml: {', '.join(unknown)}")
+        raise SystemExit(f"error: unknown target in scripts/agents.toml: {', '.join(unknown)}")
     reviewer = {**cli.DEFAULT_REVIEWER_MODELS, **agents_cfg.get("reviewer", {})}
     effort = {**cli.DEFAULT_REASONING_EFFORT, **agents_cfg.get("reasoning_effort", {})}
     return targets, reviewer, effort

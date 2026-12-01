@@ -13,11 +13,10 @@ from typing import NamedTuple
 from tersely.comments.checks import DIRECTIVE, LICENSE, QUOTED, SPAN
 from tersely.comments.extract import Comment
 from tersely.comments.ignores import align, blank
-from tersely.comments.rules import STRUCTURAL_VALE_RULES, Finding, make_finding
+from tersely.comments.rules import SEVERITIES, STRUCTURAL_VALE_RULES, Finding, make_finding
 
 # Three backticks in a line open a code span that ends in a later line, so Vale skips the lines between.
 FENCE = re.compile(r"`{3,}")
-LEVELS = {"error": False, "warning": True}
 
 
 class Prose(NamedTuple):
@@ -74,9 +73,12 @@ def prose_lines(comments: dict[int, Comment], lines: list[str], directives: set[
     return Prose(prose, indents)
 
 
-def vale_config(styles: Path) -> str:
-    off = "".join(f"Tersely.{rule} = NO\n" for rule in STRUCTURAL_VALE_RULES)
-    return f"StylesPath = {styles}\nMinAlertLevel = warning\n\n[*.md]\nBasedOnStyles = Tersely\n{off}"
+def vale_config(styles: Path, structural_off: bool) -> str:
+    """Returns a `.vale.ini` that reports every Tersely rule at every level.
+    Tersely decides which severities it shows.
+    If `structural_off` is true, the rules that the structural linter checks are off."""
+    off = "".join(f"Tersely.{rule} = NO\n" for rule in STRUCTURAL_VALE_RULES) if structural_off else ""
+    return f"StylesPath = {styles}\nMinAlertLevel = suggestion\n\n[*.md]\nBasedOnStyles = Tersely\n{off}"
 
 
 class Alert(NamedTuple):
@@ -88,14 +90,13 @@ class Alert(NamedTuple):
     column: int
     rule: str
     message: str
-    warning: bool
+    severity: str
 
 
-def vale_alerts(vale_bin: str, styles: Path, prose: dict[str, Prose]) -> list[Alert]:
+def vale_alerts(vale_bin: str, styles: Path, prose: dict[str, Prose], structural_off: bool = True) -> list[Alert]:
     """Runs Vale once on the prose of the files, and returns its alerts.
     Vale reports each line of a prose file as the same line of the source file.
     Vale counts the columns of a line from 1, and the prose lines lost their leading spaces.
-    The level `error` makes a finding and `warning` makes a warning.
     Raise RuntimeError if Vale fails."""
     texts = {path: "\n".join(item.lines) + "\n" for path, item in prose.items() if any(item.lines)}
     if not texts:
@@ -107,7 +108,7 @@ def vale_alerts(vale_bin: str, styles: Path, prose: dict[str, Prose]) -> list[Al
             name = f"{index}.md"
             (folder / name).write_text(text, encoding="utf-8")
             names[name] = path
-        (folder / ".vale.ini").write_text(vale_config(styles), encoding="utf-8")
+        (folder / ".vale.ini").write_text(vale_config(styles, structural_off), encoding="utf-8")
         proc = subprocess.run(
             [vale_bin, "--config", str(folder / ".vale.ini"), "--output=JSON", str(folder)],
             capture_output=True,
@@ -121,17 +122,22 @@ def vale_alerts(vale_bin: str, styles: Path, prose: dict[str, Prose]) -> list[Al
         path = names.get(Path(name).name)
         for alert in alerts:
             rule = alert["Check"].removeprefix("Tersely.")
-            if path is None or alert["Severity"] not in LEVELS or rule in STRUCTURAL_VALE_RULES:
+            if path is None or alert["Severity"] not in SEVERITIES or not alert["Check"].startswith("Tersely."):
+                continue
+            if structural_off and rule in STRUCTURAL_VALE_RULES:
                 continue
             line = alert["Line"]
             column = alert["Span"][0] - 1 + prose[path].indents[line - 1]
-            found.append(Alert(path, line, column, rule, alert["Message"], LEVELS[alert["Severity"]]))
+            found.append(Alert(path, line, column, rule, alert["Message"], alert["Severity"]))
     return found
 
 
-def vale_findings(vale_bin: str, styles: Path, prose: dict[str, Prose]) -> dict[str, list[Finding]]:
-    """Returns the Vale findings of each file."""
+def vale_findings(
+    vale_bin: str, styles: Path, prose: dict[str, Prose], structural_off: bool = True
+) -> dict[str, list[Finding]]:
+    """Returns the Vale findings of each file, at the severity that Vale reports."""
     found: dict[str, list[Finding]] = {}
-    for alert in vale_alerts(vale_bin, styles, prose):
-        found.setdefault(alert.path, []).append(make_finding(alert.line, alert.rule, alert.message, alert.warning))
+    for alert in vale_alerts(vale_bin, styles, prose, structural_off):
+        finding = make_finding(alert.line, alert.rule, alert.message, alert.severity, alert.column + 1)
+        found.setdefault(alert.path, []).append(finding)
     return found

@@ -1,7 +1,7 @@
-- id: lint-comments
-  name: tersely lint comments
-  description: Check code comments in staged files for the tersely rules.
-  entry: lint-comments --all
+- id: check
+  name: tersely check
+  description: Check the comments and the Markdown of the staged files for the tersely rules.
+  entry: tersely check
   language: python
   types: [text]
 

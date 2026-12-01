@@ -6,10 +6,10 @@ inputs:
     description: Vale version to install if vale is not already on PATH.
     required: false
     default: "3.29.0"
-  min-alert-level:
-    description: Minimum Vale alert level that fails the check (suggestion, warning, error).
+  min-severity:
+    description: The lowest severity that the check shows (suggestion, warning, error). Only an error fails the check.
     required: false
-    default: "error"
+    default: "warning"
   paths:
     description: Space-separated paths to check (defaults to repository).
     required: false
@@ -58,7 +58,7 @@ runs:
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
-        MIN_ALERT_LEVEL: ${{ inputs.min-alert-level }}
+        MIN_SEVERITY: ${{ inputs.min-severity }}
         NO_VALE: ${{ inputs.no-vale }}
         INPUT_PATHS: ${{ inputs.paths }}
       run: |
@@ -67,7 +67,7 @@ runs:
         if [ "$NO_VALE" != "true" ]; then
           /tmp/tersely-venv/bin/tersely vale sync
         fi
-        ARGS=(lint all --all --min-alert-level "$MIN_ALERT_LEVEL")
+        ARGS=(check --format github --min-severity "$MIN_SEVERITY")
         if [ "$NO_VALE" = "true" ]; then
           ARGS+=(--no-vale)
         fi

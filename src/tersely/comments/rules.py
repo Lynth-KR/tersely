@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import NamedTuple
 
 from tersely.paths import data_root
@@ -67,18 +68,47 @@ VALE_RULES: dict[str, str] = vale_rules()
 SUPPRESSIBLE = [*(rule for rule in RULES if rule != "Suppression"), *VALE_RULES]
 
 
+# The severities from the lowest to the highest.
+SEVERITIES = ("suggestion", "warning", "error")
+
+
+def rank(severity: str) -> int:
+    return SEVERITIES.index(severity)
+
+
+def vale_level(rule: str) -> str | None:
+    """Returns the `level` of the Vale rule file of `rule`, or None if Tersely has no such Vale rule.
+    A rule file without a level has the default of Vale, `suggestion`."""
+    file = data_root() / "vale" / "Tersely" / f"{rule}.yml"
+    if not file.is_file():
+        return None
+    level = re.search(r"^level:\s*(\w+)", file.read_text(encoding="utf-8"), re.MULTILINE)
+    return level.group(1) if level and level.group(1) in SEVERITIES else "suggestion"
+
+
+def default_severity(rule: str) -> str:
+    """Returns the severity of a rule when the configuration does not set one.
+    A structural rule is an error, and a Vale rule has the level of its rule file."""
+    if rule in RULES:
+        return "error"
+    return vale_level(rule) or "error"
+
+
 class Finding(NamedTuple):
     line: int
     rule: str
     message: str
-    # Vale reports the rule at the level `warning`.
-    warning: bool = False
-
-    def __str__(self) -> str:
-        return f"{self.line}: [{self.rule}] {self.message}"
+    severity: str = "error"
+    # The column, from 1, where the finding starts.
+    column: int = 1
 
 
-def make_finding(line: int, rule: str, message: str, warning: bool = False) -> Finding:
+def make_finding(line: int, rule: str, message: str, severity: str | None = None, column: int = 1) -> Finding:
     if rule not in RULES and rule not in VALE_RULES:
         raise ValueError(f"{rule} is not a rule ID")
-    return Finding(line, rule, message, warning)
+    return Finding(line, rule, message, severity or default_severity(rule), column)
+
+
+def with_severity(finding: Finding, severity: dict[str, str]) -> Finding:
+    """Returns the finding at the severity that the configuration gives its rule, if it gives one."""
+    return finding._replace(severity=severity.get(finding.rule, finding.severity))

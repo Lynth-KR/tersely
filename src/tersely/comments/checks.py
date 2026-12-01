@@ -247,9 +247,9 @@ def line_breaks(
 
 def long_lines(lines: list[str], comments: dict[int, Comment], added: set[int] | None, width: int) -> list[Finding]:
     """Reports each comment line that is longer than `width`.
-    A line is not reported if a break before the word that crosses the width does not help.
+    It does not report a line if a break before the word that crosses the width does not help.
     That word is the first word of the comment, or it does not fit on a line of its own, such as a long URL.
-    A line is not reported if its code alone reaches the width, because the comment is not the cause."""
+    It does not report a line if its code alone reaches the width, because the comment is not the cause."""
     found = []
     for number, comment in sorted(comments.items()):
         line = lines[number - 1].rstrip()

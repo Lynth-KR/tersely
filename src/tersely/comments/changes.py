@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 from tersely.comments.extract import syntax_of, ts_language_of
-from tersely.paths import files, matches
+from tersely.paths import matches
 
 
 def git(root: Path, *args: str) -> str:
@@ -105,22 +105,3 @@ def readable(path: str, exclude: list[str] | None = None) -> bool:
     return not matches(path, exclude or []) and (
         path.endswith(".py") or ts_language_of(path) is not None or syntax_of(path) is not None
     )
-
-
-def expand(root: Path, given: list[str], exclude: list[str]) -> dict[str, set[int] | None]:
-    """Returns the readable files that the passed files and folders name.
-    Raise ValueError for a path outside the repository, and for a path with no tracked or new file."""
-    root_resolved = root.resolve()
-    found: list[str] = []
-    for raw_path in given:
-        p = Path(raw_path)
-        resolved = p.resolve() if p.is_absolute() else (Path.cwd() / p).resolve()
-        try:
-            rel = str(resolved.relative_to(root_resolved))
-        except ValueError:
-            raise ValueError(f"{raw_path} is outside the repository") from None
-        named = files(root, rel)
-        if not named:
-            raise ValueError(f"{raw_path} names no file that git tracks or lists as new")
-        found += [name for name in named if readable(name, exclude)]
-    return dict.fromkeys(found)

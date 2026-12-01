@@ -9,12 +9,14 @@ Tersely checks technical English for terse, unambiguous text in documents, code 
 It has five parts:
 
 - **Vale rules** (`vale/Tersely/`): 24 rules for modal verbs, phrasal verbs, passive voice, contractions, ambiguity, American spelling, and the habits of generated text.
-- **Comment linter** (`src/tersely/comments/`): reads the comments of source files once.
-  It checks the rules that a program can check, and it runs the Vale rules on the prose of the comments.
-  Each finding has a rule ID, and a directive in a comment can suppress it (see [Comment linter rules](#comment-linter-rules) and [Inline suppression](#inline-suppression)).
+- **`tersely check`**: the linter.
+  It checks the comments of code files and the Markdown files under one configuration.
+  In a comment, it checks the rules that a program can check, and it runs the Vale rules on the prose.
+  In a Markdown file, it runs the Vale rules.
+  Each finding has a rule ID and a severity, and a directive can suppress it (see [Rules](#rules) and [Inline suppression](#inline-suppression)).
 - **Skill and reviewer** (`ai/`): the skill tells an agent to audit the comments that it writes.
   The reviewer subagent `comment-reviewer` checks the form of a batch of comments.
-- **Stop hook**: when a Claude Code turn ends, it runs the comment linter.
+- **Stop hook**: when a Claude Code turn ends, it runs `tersely check` on the change.
 - **`tersely check-msg`**: checks a commit message with the Vale rules.
 
 ## Requirements
@@ -22,12 +24,12 @@ It has five parts:
 - Python 3.11 or later.
 - `uv`, for `uvx tersely` and for the Stop hook, which runs `uvx`.
 - git.
-  The comment linter works only in a git repository.
+  `tersely check` works only in a git repository.
   `check-msg` also uses `git interpret-trailers` to find trailers.
 - Vale, on `PATH` or in the cache of Tersely.
   `tersely vale sync` downloads Vale 3.29.0 into `~/.cache/tersely/vale/3.29.0` and checks its SHA-256.
   If `vale` is on `PATH`, it does nothing.
-  Without Vale, the comment linter runs its structural checks only.
+  Without Vale, `tersely check` stops with exit status 2, unless you pass `--no-vale`.
 
 ## Which setup to use
 
@@ -91,8 +93,9 @@ uvx tersely init --agent all
 - `init` does not overwrite a file that exists, unless you pass `--force`.
 - `--dir` sets the project folder.
 
-The `.vale.ini` that `init` writes loads the rules from the release package, and it names the Markdown files only.
-The comment linter reads the comments of code files itself, so the file has no section for them.
+The `.vale.ini` that `init` writes is for Vale itself, such as the Vale extension of an editor.
+It loads the rules from the release package, and it names the Markdown files only.
+`tersely check` does not read it.
 Run `uvx tersely vale sync` after `init` to download Vale and the rules.
 
 ### pre-commit
@@ -100,9 +103,9 @@ Run `uvx tersely vale sync` after `init` to download Vale and the rules.
 ```yaml
 repos:
   - repo: https://github.com/Lynth-KR/tersely
-    rev: v0.0.1
+    rev: v0.0.2
     hooks:
-      - id: lint-comments
+      - id: check
       - id: check-msg
         stages: [commit-msg]
 ```
@@ -114,23 +117,22 @@ pre-commit install
 pre-commit install --hook-type commit-msg
 ```
 
-`lint-comments` checks every comment of the files that pre-commit passes to it.
-It runs Vale on the prose of the comments if Vale is available.
-`check-msg` needs Vale.
+`check` checks every line of the comments and the Markdown of the files that pre-commit passes to it.
+Both hooks need Vale.
 
 ### GitHub Action
 
 ```yaml
-- uses: Lynth-KR/tersely@v0.0.1
+- uses: Lynth-KR/tersely@v0.0.2
   with:
-    min-alert-level: error
+    min-severity: warning
 ```
 
-The action runs `tersely lint all --all`.
+The action runs `tersely check --format github`, so each finding is an annotation of the pull request.
 If `vale` is not on `PATH`, it installs Vale.
-It runs `tersely vale sync` to download the packages of your `.vale.ini`, if you have one.
 It needs no `.vale.ini`.
-The inputs are `min-alert-level` (default `error`), `paths` (default: the repository), `no-vale` (default `false`) and `vale-version`.
+The inputs are `min-severity` (default `warning`), `paths` (default: the repository), `no-vale` (default `false`) and `vale-version`.
+Only a finding of the severity `error` fails the check.
 
 ### Vale only
 
@@ -158,47 +160,34 @@ It finds them through the grammars that `vale sync` downloads.
 Without a grammar, Vale reads a string that holds `//` or `#` as a comment.
 Vale has no grammar for Swift or Scala, so the section for code files does not list them.
 `[formats]` maps `.hh` and `.hxx` to the C++ grammar, because Vale does not map them.
-This setup enables every rule in comments, because no comment linter of Tersely runs beside it.
-Tersely does not run in this setup, so its controls and its ignores do not apply.
-The directives, `ignore`, `per-file-ignores`, `warn`, `exclude`, `block-ignores` and `token-ignores` have no effect.
+This setup enables every rule in comments, because no structural check of Tersely runs beside it.
+Tersely does not run in this setup, so its configuration and its directives do not apply.
 Vale's own `vale off`, `BlockIgnores` and `TokenIgnores` have no effect in code files.
 So you cannot skip a license notice in a comment, and you must drop the whole file.
-Use `tersely lint comments` for code files if you need these controls.
+Use `tersely check` if you need these controls.
 
 ### CLI
 
 ```sh
 uvx tersely vale sync
-uvx tersely lint comments --all
-uvx tersely lint vale
-uvx tersely lint all --all
+uvx tersely check
+uvx tersely check --diff
+uvx tersely rules
 uvx tersely check-msg .git/COMMIT_EDITMSG
 ```
 
-- `lint comments` checks the lines that the change adds between `HEAD` and the working tree.
-  `--all` checks every comment of the tracked and new files, or of the paths that you name.
-  `--base REF` checks the change since the merge base with `REF`.
-  `--exclude GLOB` excludes files.
-  `--list-rules` prints each rule ID with a description and exits 0.
-  The list has the structural rules and the Vale rules.
-  It prints one finding per line to stderr.
-  A finding of a rule in `warn` of the configuration is a warning, with the form `path:line: warning: [Rule] message`.
-  If it finds a problem that is not a warning, it exits 1.
-  Outside a git repository, it exits 2.
-- `lint comments` also runs Vale once on the prose of all the comments (see [Vale rules in comments](#vale-rules-in-comments)).
-  If no Vale is available, it runs the structural checks only and prints one note.
-  `--no-vale` runs the structural checks only.
-- `lint vale` checks documents with Vale.
-  It runs Vale on the paths that you name, or on the current folder.
-  If `.vale.ini` in the current folder names `Tersely`, Vale uses it.
-  Otherwise, Tersely uses its own rules with the level `error` on Markdown files.
-  Code files are the work of `lint comments`.
-  If your `.vale.ini` has a section for code files, Vale reads them without the controls of Tersely.
-  `--min-alert-level suggestion|warning|error` sets the level.
-- `lint all` runs both.
-  `--no-vale` skips Vale in both.
-  If no Vale is available, `lint all` runs only the structural checks of the comment linter.
-  `check` is another name for `lint all`.
+- `check` checks the comments of the code files and the Markdown files (`*.md`, `*.markdown`) that git tracks or lists as new.
+  - Without a path, it checks the whole repository.
+    With paths, it checks the files under them.
+  - It checks every line of these files.
+    `--diff` checks only the lines that the working tree adds or changes, against `HEAD`.
+    `--base REV` checks only the lines that change since the merge base of `HEAD` and `REV`.
+  - `--exclude GLOB` skips the files that the glob names, in addition to `exclude` of the configuration.
+  - `--no-vale` runs the structural checks only, so a Markdown file has no finding except an invalid directive.
+  - `--min-severity` and `--format` set the output (see [Severity and exit status](#severity-and-exit-status) and [What a finding looks like](#what-a-finding-looks-like)).
+  - `--hook [claude|generic]` runs `check` as an agent hook (see [The Stop hook and the reviewer](#the-stop-hook-and-the-reviewer)).
+- `rules` prints each rule ID with its severity and a description.
+  In a repository, the severity is the one that its configuration gives, and a changed severity shows its default.
 - `vale sync` finds or downloads Vale.
   If `.vale.ini` exists in the current folder, it also runs `vale sync` to download the packages of that file.
   `--force` downloads Vale again.
@@ -206,6 +195,7 @@ uvx tersely check-msg .git/COMMIT_EDITMSG
   It ignores lines that start with `#`, the text after a scissors line, and a type prefix such as `fix:` on the first line.
   In the last paragraph, it skips a line if git reports the line as a trailer and the key is in the list below.
   The rules check a line such as `Reason: this should never happen.`, because `Reason` is not in the list.
+  `severity`, `ignore`, `min-severity`, `--min-severity` and `--format` apply as they do to `check`.
 
 The list of trailer keys has these entries:
 
@@ -215,6 +205,23 @@ The list of trailer keys has these entries:
 
 Outside a repository, or without a configuration, only the first two entries apply.
 
+## Severity and exit status
+
+Each rule has a severity: `suggestion`, `warning` or `error`.
+
+- A structural rule is an `error`.
+  A Vale rule has the level of its rule file (see [Vale rules](#vale-rules)).
+- `severity` in the configuration changes the severity of a rule (see [Configuration](#configuration)).
+- The output shows the findings of the severity `min-severity` and above.
+  `min-severity` of the configuration sets it, `--min-severity` overrides it, and the default is `warning`.
+- `check` and `check-msg` exit 1 if a finding of the severity `error` remains, whether the output shows it or not.
+  A `warning` or a `suggestion` does not change the exit status.
+- They exit 2 in these cases:
+  - A path, the configuration or the command line is wrong.
+  - Vale fails, or no Vale is available and you do not pass `--no-vale`.
+  - `check` runs outside a git repository.
+- Otherwise, they exit 0.
+
 ## Configuration
 
 Write the settings in `.tersely.toml` at the root of the repository, with the keys at the top level:
@@ -222,11 +229,15 @@ Write the settings in `.tersely.toml` at the root of the repository, with the ke
 ```toml
 exclude = ["vendor/*", "*.generated.py"]
 ignore = ["British"]
-warn = ["SentenceLength"]
+min-severity = "warning"
 line-length = 100
 block-ignores = ['(?s)Permission is hereby granted.*?DEALINGS IN\s+THE\s+SOFTWARE\.']
 token-ignores = ['Copyright (\(c\) )?\d{4}.*']
 trailers = ["Jira", "Reviewed-on"]
+
+[severity]
+SentenceLength = "warning"
+Overused = "warning"
 
 [per-file-ignores]
 "tests/*" = ["SentenceLength"]
@@ -244,31 +255,32 @@ exclude = ["vendor/*", "*.generated.py"]
 
 If `.tersely.toml` exists, Tersely does not read `pyproject.toml`.
 
-- `exclude` is a list of globs for the comment linter.
+- `exclude` is a list of globs.
   A glob matches the path from the repository root, and `*` also matches `/`.
-  The linter skips the matching files for every rule.
+  `tersely check` skips the matching files for every rule.
   These globs add to each `--exclude` glob.
 - `ignore` is a list of rule IDs that do not apply to any file.
-  The IDs are the structural rules and the Vale rules that check comments (see [Comment linter rules](#comment-linter-rules)).
+  The IDs are the structural rules and the Vale rules (see [Rules](#rules)).
   `Suppression` cannot be in the list.
-- `warn` is a list of rule IDs whose findings are warnings.
-  The linter prints a warning, but the exit status is not 1.
-  The `--hook` mode does not print warnings, so an agent fixes only the other findings.
-  If a rule is in `ignore` and in `warn`, the rule does not apply.
-  `Suppression` cannot be in the list.
+- `severity` is a table from a rule ID to a severity: `suggestion`, `warning` or `error`.
+  It replaces the default severity of the rule (see [Severity and exit status](#severity-and-exit-status)).
+  If a rule is in `ignore`, the rule does not apply, whatever its severity.
+  `Suppression` cannot be in the table.
+- `min-severity` is the lowest severity that the output shows, `warning` by default.
 - `line-length` is the number of columns of a full line, 120 by default.
   `LineLength` and `LineBreak` use it.
 - `per-file-ignores` is a table from a glob to a list of rule IDs.
   The rules do not apply to the files that the glob matches.
   The globs work as the globs of `exclude` do.
 - `block-ignores` is a list of regular expressions.
-  Tersely matches each expression against the text of each comment block of a file.
+  In a code file, Tersely matches each expression against the text of each comment block.
   A comment block is the comment lines that follow each other, joined with newlines, in source order.
   A comment after code on its line is a block of its own.
+  In a Markdown file, Tersely matches each expression against the whole file.
   The expressions use Python `re` with no flags.
   Write `(?s)` at the start of an expression to let `.` match a newline.
 - `token-ignores` is a list of regular expressions.
-  Tersely matches each expression within each comment line.
+  Tersely matches each expression within each comment line, and within each line of a Markdown file.
 - Tersely replaces each match of `block-ignores` and `token-ignores` with spaces of the same length, and it keeps the newlines.
   This happens before any check runs.
   So neither the structural checks nor Vale see the text, and the positions of the other findings stay the same.
@@ -281,7 +293,7 @@ If `.tersely.toml` exists, Tersely does not read `pyproject.toml`.
 
 ### Skip a license notice
 
-The comment linter skips the lines that hold `SPDX-License-Identifier:`, `SPDX-FileCopyrightText:`, `REUSE-IgnoreStart` or `REUSE-IgnoreEnd`.
+In comments, Tersely skips the lines that hold `SPDX-License-Identifier:`, `SPDX-FileCopyrightText:`, `REUSE-IgnoreStart` or `REUSE-IgnoreEnd`.
 It checks the other lines of a license notice, such as the text of the MIT license.
 Name the notice in `block-ignores`, and a copyright line in `token-ignores`:
 
@@ -302,20 +314,15 @@ Single quotes make a TOML literal string, so the backslashes need no escape.
 The expressions match the text of the comment without its delimiters, such as `#` or `//`.
 They match whatever line breaks the notice has.
 
-### Vale in documents
+## Rules
 
-To disable one Vale rule in a document, set it to `NO` in `.vale.ini`:
+`tersely check` prints each finding with the ID of its rule.
+`tersely rules` prints the structural rules below and the Vale rules, with their severities.
 
-```ini
-[*.md]
-BasedOnStyles = Tersely
-Tersely.Hedging = NO
-```
+### Structural rules
 
-## Comment linter rules
-
-The comment linter prints a finding with the ID of its rule.
-`lint-comments --list-rules` prints the structural rules below and the Vale rules.
+The structural rules check comments only.
+Each one is an `error` unless `severity` changes it.
 
 | Rule | Flags |
 |---|---|
@@ -335,27 +342,28 @@ The comment linter prints a finding with the ID of its rule.
 
 ### Vale rules in comments
 
-The comment linter reads the comments of a file once, and it runs Vale once on the prose of all of them.
+`tersely check` reads the comments of a file once, and it runs Vale once on the prose of all of them.
 It gives Vale a plain-text copy of each file.
 Each line of the copy keeps the comment text at its column of the source, and every other character is a space.
-So a Vale finding has the path, the line and the message of the source.
+So a Vale finding has the path, the line, the column and the message of the source.
 The rule ID is the Vale rule name without the prefix `Tersely.`, such as `PhrasalVerbs`.
 The table in [Vale rules](#vale-rules) lists the rules.
 
-- The comment linter does not run `SentenceLength`, `Semicolon`, `British` and `Modals` in Vale, because the structural checks cover them.
+- In comments, Vale does not run `SentenceLength`, `Semicolon`, `British` and `Modals`, because the structural checks cover them.
 - Vale does not see code in a comment, a Tersely directive, a license line, or a line that is not a comment.
 - Vale does not see text in backticks or in double quotes, or a linter exception such as `NOLINT(...)` or `noqa: ...`.
   The reason after an exception stays.
-- A Vale rule at the level `error` makes a finding.
-  A rule at the level `warning` makes a warning.
-  A rule at the level `suggestion` shows nothing.
-- Directives, `ignore`, `per-file-ignores`, `warn`, `exclude`, `block-ignores`, `token-ignores` and the change mode apply to these findings as to the others.
-- In the `--hook` mode, only the findings of added lines count.
+
+### Vale rules in Markdown
+
+`tersely check` runs every Vale rule of Tersely on each Markdown file, through a copy with the text of `block-ignores` and `token-ignores` blank.
+It does not read a `.vale.ini` of the repository.
+The configuration, the directives, `--diff` and `--base` apply to a Markdown file as they apply to a comment.
 
 ## Inline suppression
 
 If a finding is wrong, suppress it with a directive.
-A directive is a comment, in any comment syntax that the linter reads:
+In a code file, a directive is a comment, in any comment syntax that Tersely reads:
 
 ```python
 x = f(a)  # tersely: ignore[Modals] the sample quotes a style guide
@@ -364,11 +372,18 @@ x = f(a)  # tersely: ignore[Modals] the sample quotes a style guide
 # tersely: on
 ```
 
-- `ignore[Rule, Rule] <reason>` suppresses the rules on the line of the comment.
+In a Markdown file, a directive is an HTML comment on a line of its own:
+
+```markdown
+<!-- tersely: ignore-next-line[Modals] the next line quotes a style guide -->
+You should restart the server.
+```
+
+- `ignore[Rule, Rule] <reason>` suppresses the rules on the line of the directive.
 - `ignore-next-line[Rule, Rule] <reason>` suppresses the rules on the next line.
 - `off[Rule, Rule] <reason>` suppresses the rules from its line to the line of the next `on`.
 - `on` closes each open `off`.
-- The rule list can name each structural rule and each Vale rule that checks comments.
+- The rule list can name each structural rule and each Vale rule.
 - A directive needs a rule list and a reason of at least three words.
   No form disables every rule.
 - An empty rule list, an unknown rule, a missing reason, an `on` with no `off`, and an `off` with no `on` before the end of the file are `Suppression` findings.
@@ -378,8 +393,8 @@ x = f(a)  # tersely: ignore[Modals] the sample quotes a style guide
 
 ## Vale rules
 
-Vale shows a finding only at the level `MinAlertLevel` or above.
-`tersely lint comments` runs the rules on the comments of code files (see [Vale rules in comments](#vale-rules-in-comments)).
+The level of a rule file is the default severity of the rule.
+`severity` in the configuration changes it (see [Severity and exit status](#severity-and-exit-status)).
 
 | Rule | Level | Flags |
 |---|---|---|
@@ -410,37 +425,36 @@ Vale shows a finding only at the level `MinAlertLevel` or above.
 
 ## What a finding looks like
 
-The comment linter prints `path:line: [Rule] message` for each finding:
+By default, `tersely check` prints `path:line:column: severity: [Rule] message` for each finding, on standard output:
 
 ```text
-demo.py:2: [British] the British spelling "colour"
-demo.py:2: [Modals] the modal verb "may": use can, will or must
-demo.py:2: [OneSentencePerLine] two sentences on one line: start the second on a line of its own
-demo.py:2: [Semicolon] a semicolon: write two sentences
-demo.py:6: [Suppression] tersely: ignore needs a reason of at least three words
-demo.py:8: [PhrasalVerbs] An idiomatic phrasal verb: 'leave out'. Use the one verb that states the action.
-demo.py:9: warning: [PassiveVoice] STE: passive voice. Name the agent and use the active voice.
+demo.md:3:25: error: [Modals] The modal verb 'might': use can, will or must.
+demo.md:3:31: warning: [PassiveVoice] STE: passive voice. Name the agent and use the active voice.
+demo.py:2:1: error: [British] the British spelling "colour"
+demo.py:2:1: error: [OneSentencePerLine] two sentences on one line: start the second on a line of its own
+demo.py:6:1: error: [Suppression] tersely: ignore needs a reason of at least three words
+demo.py:8:12: error: [PhrasalVerbs] An idiomatic phrasal verb: 'leave out'. Use the one verb that states the action.
 ```
 
-For a document, Vale prints the position, the level, the message and the rule:
+A structural finding has the column 1.
 
-```text
- demo.md
- 1:3   suggestion  Templated header: 'Understanding the cache'. Say what the section actually covers.  Tersely.Headers
- 3:14  suggestion  Overused in generated prose: 'robust'. Is it earning its place?                     Tersely.Overused
- 3:25  error       The modal verb 'might': use can, will or must.                                      Tersely.Modals
- 3:31  warning     STE: passive voice. Name the agent and use the active voice.                        Tersely.PassiveVoice
- 3:57  warning     STE: passive voice. Name the agent and use the active voice.                        Tersely.PassiveVoice
-```
+- `--format json` prints a JSON list with one object for each finding, with the keys `path`, `line`, `column`, `severity`, `rule` and `message`.
+  With no finding, it prints an empty list.
+- `--format github` prints a workflow command of GitHub Actions for each finding, so GitHub shows it as an annotation.
+  A `suggestion` is a `notice`, because GitHub has no annotation of that name.
+
+Notes and errors go to standard error.
 
 ## The Stop hook and the reviewer
 
-When a turn ends, the Stop hook runs `uvx tersely@<version> lint comments --hook claude`.
+When a turn ends, the Stop hook runs `uvx tersely@<version> check --diff --hook claude`.
 It needs `uv` on `PATH`.
 
-- The hook checks the comments that the change adds, with the structural checks and with Vale.
+- The hook checks the lines that the change adds, in comments and in Markdown files, with the structural checks and with Vale.
   If no Vale is available, the hook prints a note and runs the structural checks only.
-  If a comment breaks a rule, the hook prints the findings and exits 2, and Claude Code asks Claude to fix them.
+- The hook shows only the findings of the severity `error`, whatever `min-severity` is.
+  So an agent does not change correct text to clear a warning.
+  If an error remains, the hook prints the findings and exits 2, and Claude Code asks Claude to fix them.
   If a finding is wrong, Claude suppresses it with a directive and tells you.
 - A loop guard stops a fix loop that a false finding causes.
   If Claude Code reports that the hook already ran in this turn, and the findings equal those of the last run, the hook exits 0.
@@ -451,6 +465,7 @@ It needs `uv` on `PATH`.
   `init` keeps every other key and hook, and the indent of the file.
   If the same command is already there, `init` adds no hook.
   If the file holds a Tersely hook of another version, `init` replaces its command with the current one.
+  This includes the hook of Tersely 0.0.1, which ran `lint comments --hook claude`.
   If the file is not valid JSON, `init` does not change it and exits with an error.
 
 The skill has the agent write comments freely, then audit each comment that it touched, and then call the reviewer.
@@ -462,7 +477,7 @@ It does not find a comment that only repeats its code, so the main model judges 
 
 ## Local development
 
-Edit `ai/` for the skill and the reviewer, and `tersely.toml` to choose the platforms and the reviewer models.
+Edit `ai/` for the skill and the reviewer, and `scripts/agents.toml` to choose the platforms and the reviewer models.
 Then generate the copies, `hooks/hooks.json` and the version in `.claude-plugin/plugin.json`:
 
 ```sh
@@ -477,6 +492,5 @@ To contribute, read `CONTRIBUTING.md`.
 Check Tersely with its own rules:
 
 ```sh
-tersely lint comments --all src scripts tests vale
-tersely lint vale README.md
+tersely check src scripts tests vale README.md
 ```

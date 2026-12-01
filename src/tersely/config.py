@@ -9,7 +9,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tersely.comments.rules import SUPPRESSIBLE
+from tersely.comments.rules import SEVERITIES, SUPPRESSIBLE
 
 
 def git_root() -> Path | None:
@@ -28,7 +28,9 @@ class Config:
     ignore: list[str] = field(default_factory=list)
     trailers: list[str] = field(default_factory=list)
     per_file_ignores: dict[str, list[str]] = field(default_factory=dict)
-    warn: list[str] = field(default_factory=list)
+    # The severity of each rule that the configuration changes.
+    severity: dict[str, str] = field(default_factory=dict)
+    min_severity: str = "warning"
     line_length: int = 120
     line_tags: list[str] = field(default_factory=list)
     paragraph_tags: list[str] = field(default_factory=list)
@@ -42,11 +44,12 @@ CONFIG_KEYS = (
     "ignore",
     "line-length",
     "line-tags",
+    "min-severity",
     "paragraph-tags",
     "per-file-ignores",
+    "severity",
     "token-ignores",
     "trailers",
-    "warn",
 )
 
 
@@ -89,7 +92,6 @@ def load_config(root: Path) -> Config:
         "paragraph-tags",
         "token-ignores",
         "trailers",
-        "warn",
     ):
         if key in data and not string_list(data[key]):
             raise ValueError(f"{prefix}{key} in {path} must be a list of strings")
@@ -99,10 +101,20 @@ def load_config(root: Path) -> Config:
                 re.compile(pattern)
             except re.error as err:
                 raise ValueError(f'invalid regular expression "{pattern}" in {prefix}{key} of {path}: {err}') from err
-    for key in ("ignore", "warn"):
-        for rule in data.get(key, []):
-            if rule not in SUPPRESSIBLE:
-                raise ValueError(f'unknown rule "{rule}" in {prefix}{key} of {path}')
+    for rule in data.get("ignore", []):
+        if rule not in SUPPRESSIBLE:
+            raise ValueError(f'unknown rule "{rule}" in {prefix}ignore of {path}')
+    severity = data.get("severity", {})
+    if not isinstance(severity, dict):
+        raise ValueError(f"{prefix}severity in {path} must be a table of rule IDs")
+    for rule, level in severity.items():
+        if rule not in SUPPRESSIBLE:
+            raise ValueError(f'unknown rule "{rule}" in {prefix}severity of {path}')
+        if level not in SEVERITIES:
+            raise ValueError(f"{prefix}severity.{rule} in {path} must be one of {', '.join(SEVERITIES)}")
+    min_severity = data.get("min-severity", "warning")
+    if min_severity not in SEVERITIES:
+        raise ValueError(f"{prefix}min-severity in {path} must be one of {', '.join(SEVERITIES)}")
     line_length = data.get("line-length", 120)
     # TOML reads true as a bool, and bool is a subclass of int.
     if isinstance(line_length, bool) or not isinstance(line_length, int) or line_length < 1:
@@ -115,14 +127,15 @@ def load_config(root: Path) -> Config:
             if rule not in SUPPRESSIBLE:
                 raise ValueError(f'unknown rule "{rule}" for "{glob}" in {prefix}per-file-ignores of {path}')
     return Config(
-        data.get("exclude", []),
-        data.get("ignore", []),
-        data.get("trailers", []),
-        ignores,
-        data.get("warn", []),
-        line_length,
-        [tag.lstrip("@\\") for tag in data.get("line-tags", [])],
-        [tag.lstrip("@\\") for tag in data.get("paragraph-tags", [])],
-        data.get("block-ignores", []),
-        data.get("token-ignores", []),
+        exclude=data.get("exclude", []),
+        ignore=data.get("ignore", []),
+        trailers=data.get("trailers", []),
+        per_file_ignores=ignores,
+        severity=severity,
+        min_severity=min_severity,
+        line_length=line_length,
+        line_tags=[tag.lstrip("@\\") for tag in data.get("line-tags", [])],
+        paragraph_tags=[tag.lstrip("@\\") for tag in data.get("paragraph-tags", [])],
+        block_ignores=data.get("block-ignores", []),
+        token_ignores=data.get("token-ignores", []),
     )

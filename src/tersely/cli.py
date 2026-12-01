@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""Unified CLI for tersely: sync Vale, lint comments/prose, check commit messages, or initialize a project."""
+"""The command line of Tersely.
+It checks comments and Markdown, lists the rules, checks a commit message, syncs Vale and initializes a project."""
 
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from tersely import config
-from tersely.paths import data_root, files, matches
+from tersely.paths import data_root
 
 VALE_VERSION = "3.29.0"
 VALE_SHA256 = {
@@ -42,7 +43,9 @@ DEFAULT_REVIEWER_MODELS = {
 DEFAULT_REASONING_EFFORT = {
     "codex": "low",
 }
-STOP_HOOK_ARGS = "lint comments --hook claude"
+STOP_HOOK_ARGS = "check --diff --hook claude"
+# The Stop hook that Tersely 0.0.1 wrote, so that `init` replaces it.
+OLD_STOP_HOOK_ARGS = "lint comments --hook claude"
 
 
 def pkg_version() -> str:
@@ -163,7 +166,8 @@ def tree_digest(folder: Path) -> str:
 def install_rules(source: Path, rules: Path) -> None:
     """Put a copy of the Tersely rules at `rules`, if the copy there differs from `source`.
     Another run of Tersely can read `rules` at the same time.
-    So the new copy is staged next to it and moved in by a rename, and an equal copy is left as it is."""
+    So this function stages the new copy next to `rules` and renames it to `rules`.
+    It leaves an equal copy as it is."""
     digest = tree_digest(source)
     stamp = rules / ".digest"
     if stamp.is_file() and stamp.read_text(encoding="utf-8") == digest:
@@ -290,7 +294,11 @@ def stop_hook_entry(tersely_version: str) -> dict[str, object]:
 
 
 def is_tersely_hook(command: object) -> bool:
-    return isinstance(command, str) and command.startswith("uvx tersely@") and command.endswith(STOP_HOOK_ARGS)
+    return (
+        isinstance(command, str)
+        and command.startswith("uvx tersely@")
+        and command.endswith((STOP_HOOK_ARGS, OLD_STOP_HOOK_ARGS))
+    )
 
 
 def detect_indent(text: str) -> str | int:
@@ -357,93 +365,31 @@ def merge_stop_hook(settings_path: Path, tersely_version: str) -> str:
     return "created" if created else status
 
 
-def run_lint_comments(args: argparse.Namespace) -> int:
-    from tersely.comments import main as comments_main
+def cmd_check(args: argparse.Namespace) -> int:
+    from tersely import check
 
-    comments_argv: list[str] = []
-    if getattr(args, "all", False):
-        comments_argv.append("--all")
-    if getattr(args, "base", None):
-        comments_argv.extend(["--base", args.base])
-    for pat in getattr(args, "exclude", []):
-        comments_argv.extend(["--exclude", pat])
-    if getattr(args, "hook", None):
-        comments_argv.extend(["--hook", args.hook])
-    if getattr(args, "no_vale", False):
-        comments_argv.append("--no-vale")
-    if getattr(args, "list_rules", False):
-        comments_argv.append("--list-rules")
-    comments_argv.extend(getattr(args, "paths", []))
-
-    old_argv = sys.argv
-    try:
-        sys.argv = ["lint-comments", *comments_argv]
-        return comments_main.main()
-    finally:
-        sys.argv = old_argv
+    return check.main(args)
 
 
-VALE_BATCH = 1000
+def cmd_rules(args: argparse.Namespace) -> int:
+    """Prints each rule with its severity and description.
+    In a repository, the severity is the one that its configuration gives."""
+    from tersely.comments.rules import RULES, VALE_RULES, default_severity
 
-
-def vale_targets(given: list[str]) -> list[str]:
-    """Returns the paths that `lint vale` passes to Vale.
-    In a git repository, a folder becomes the files under it that git tracks or lists as new.
-    It omits the files that `exclude` of the configuration names.
-    Raise ValueError if the configuration is wrong."""
+    severity: dict[str, str] = {}
     root = config.git_root()
-    if root is None:
-        return given or ["."]
-    exclude = config.load_config(root).exclude
-    inside, outside = [], []
-    for raw in given or ["."]:
-        relative = os.path.relpath(Path(raw).resolve(), root)
-        (outside if relative.startswith("..") else inside).append(relative)
-    names = files(root, *inside) if inside else []
-    return [*outside, *(os.path.relpath(root / name) for name in names if not matches(name, exclude))]
-
-
-def run_vale(cmd: list[str], targets: list[str]) -> int:
-    """Runs Vale on the targets in batches, so a long list does not pass the limit of a command line."""
-    failed = False
-    for start in range(0, len(targets), VALE_BATCH):
-        failed |= subprocess.run([*cmd, *targets[start : start + VALE_BATCH]], check=False).returncode != 0
-    return 1 if failed else 0
-
-
-def run_lint_vale(args: argparse.Namespace) -> int:
-    vale_bin = find_vale()
-    if not vale_bin:
-        print("error: vale not found; run `tersely vale sync` first.", file=sys.stderr)
-        return 1
-    try:
-        targets = vale_targets(getattr(args, "paths", []))
-    except ValueError as err:
-        print(f"error: {err}", file=sys.stderr)
-        return 2
-    if not targets:
-        return 0
-    local_ini = Path(".vale.ini")
-    if local_ini.is_file() and "Tersely" in local_ini.read_text(encoding="utf-8", errors="ignore"):
-        cmd = [vale_bin]
-        if getattr(args, "min_alert_level", None):
-            cmd.extend(["--minAlertLevel", args.min_alert_level])
-        return run_vale(cmd, targets)
-
-    vale_styles = prepare_vale_styles(vale_bin)
-    level = getattr(args, "min_alert_level", None) or "error"
-    with tempfile.TemporaryDirectory() as tmp:
-        ini_path = Path(tmp) / ".vale.ini"
-        ini_path.write_text(vale_ini_text(str(vale_styles), level), encoding="utf-8")
-        return run_vale([vale_bin, "--config", str(ini_path)], targets)
-
-
-def cmd_lint_all(args: argparse.Namespace) -> int:
-    rc_comments = run_lint_comments(args)
-    if getattr(args, "hook", None) or getattr(args, "no_vale", False) or not find_vale():
-        return rc_comments
-    rc_vale = run_lint_vale(args)
-    return 1 if (rc_comments != 0 or rc_vale != 0) else 0
+    if root is not None:
+        try:
+            severity = config.load_config(root).severity
+        except ValueError as err:
+            print(f"error: {err}", file=sys.stderr)
+            return 2
+    for rule, description in sorted({**RULES, **VALE_RULES}.items()):
+        default = default_severity(rule)
+        shown = severity.get(rule, default)
+        note = "" if shown == default else f" (default {default})"
+        print(f"{rule}: {shown}{note}: {description}")
+    return 0
 
 
 def cmd_vale_sync(args: argparse.Namespace) -> int:
@@ -588,49 +534,56 @@ def clean_commit_message(raw: str, extra_trailers: frozenset[str] = frozenset())
     return "\n".join(lines).strip() + "\n"
 
 
-def configured_trailers() -> frozenset[str]:
-    """Reads `trailers` from the configuration at the repository root, as config.load_config reads it.
-    Outside a repository, it returns no keys.
+def repository_config() -> config.Config:
+    """Returns the configuration at the repository root, or the defaults outside a repository.
     Raise ValueError if the configuration is invalid."""
-
     root = config.git_root()
-    if root is None:
-        return frozenset()
-    return frozenset(key.strip().lower() for key in config.load_config(root).trailers)
+    return config.Config() if root is None else config.load_config(root)
 
 
 def cmd_check_msg(args: argparse.Namespace) -> int:
+    from tersely.check import UsageError, vale_of
+    from tersely.comments.prose import Prose, vale_findings
+    from tersely.comments.rules import rank, with_severity
+    from tersely.output import render
+
     try:
-        extra_trailers = configured_trailers()
-    except ValueError as err:
+        settings = repository_config()
+        vale = vale_of(required=True)
+    except (ValueError, UsageError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 2
-    vale_bin = find_vale()
-    if not vale_bin:
-        print("error: vale not found; run `tersely vale sync` first.", file=sys.stderr)
-        return 1
-    raw = Path(args.file).read_text(encoding="utf-8")
-    cleaned = clean_commit_message(raw, extra_trailers)
+    assert vale is not None
+    extra_trailers = frozenset(key.strip().lower() for key in settings.trailers)
+    cleaned = clean_commit_message(Path(args.file).read_text(encoding="utf-8"), extra_trailers)
     if not cleaned.strip():
         return 0
-    vale_styles = data_root() / "vale"
-    with tempfile.TemporaryDirectory() as tmp:
-        ini_path = Path(tmp) / ".vale.ini"
-        msg_path = Path(tmp) / "COMMIT_MSG.md"
-        ini_path.write_text(
-            f"StylesPath = {vale_styles}\nMinAlertLevel = {args.min_alert_level}\n\n[*.md]\nBasedOnStyles = Tersely\n",
-            encoding="utf-8",
-        )
-        msg_path.write_text(cleaned, encoding="utf-8")
-        proc = subprocess.run([vale_bin, "--config", str(ini_path), str(msg_path)], check=False)
-    return 1 if proc.returncode != 0 else 0
+    lines = cleaned.split("\n")
+    try:
+        alerts = vale_findings(*vale, {args.file: Prose(lines, [0] * len(lines))}, structural_off=False)
+    except RuntimeError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
+    found = [
+        (args.file, with_severity(f, settings.severity))
+        for f in alerts.get(args.file, [])
+        if f.rule not in settings.ignore
+    ]
+    floor = rank(args.min_severity or settings.min_severity)
+    sys.stdout.write(render([(path, f) for path, f in found if rank(f.severity) >= floor], args.format))
+    return 1 if any(f.severity == "error" for _, f in found) else 0
 
 
-def add_comments_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--all", action="store_true", help="Check all comments, not only added lines.")
-    p.add_argument("--base", help="Check changes since merge base with this commit.")
-    p.add_argument("--exclude", action="append", default=[], help="Glob pattern to exclude.")
-    p.add_argument("--hook", nargs="?", const="claude", choices=["claude", "generic"], help="Run as an agent hook.")
+def add_output_args(p: argparse.ArgumentParser) -> None:
+    from tersely.comments.rules import SEVERITIES
+    from tersely.output import FORMATS
+
+    p.add_argument(
+        "--min-severity",
+        choices=SEVERITIES,
+        help="Show findings of this severity and above (default: min-severity of the configuration, or warning).",
+    )
+    p.add_argument("--format", choices=FORMATS, default="text", help="The output format (default: text).")
 
 
 def main() -> int:
@@ -642,40 +595,28 @@ def main() -> int:
     parser.add_argument("--version", action="version", version=f"%(prog)s {shown_version}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_lint = sub.add_parser("lint", help="Run tersely linters.")
-    lint_sub = p_lint.add_subparsers(dest="lint_target", required=True)
+    p_check = sub.add_parser("check", help="Check the comments of code files and the Markdown files.")
+    p_check.add_argument("paths", nargs="*", help="Files or folders to check (default: the repository).")
+    p_check.add_argument("--diff", action="store_true", help="Check only the lines that the working tree changes.")
+    p_check.add_argument("--base", metavar="REV", help="Check only the lines changed since the merge base with REV.")
+    p_check.add_argument(
+        "--exclude", action="append", default=[], metavar="GLOB", help="Skip the files that GLOB names."
+    )
+    p_check.add_argument("--no-vale", action="store_true", help="Run the structural checks only, not Vale.")
+    p_check.add_argument(
+        "--hook", nargs="?", const="claude", choices=["claude", "generic"], help="Report the errors to an agent hook."
+    )
+    add_output_args(p_check)
+    p_check.set_defaults(func=cmd_check)
 
-    p_lc = lint_sub.add_parser("comments", help="Run structural comment linter.")
-    add_comments_args(p_lc)
-    p_lc.add_argument("--no-vale", action="store_true", help="Run the structural checks only, not Vale.")
-    p_lc.add_argument("--list-rules", action="store_true", help="Print each rule ID with its description.")
-    p_lc.add_argument("paths", nargs="*", help="Files or folders to check.")
-    p_lc.set_defaults(func=run_lint_comments)
-
-    p_lv = lint_sub.add_parser("vale", help="Run Vale Tersely rules.")
-    p_lv.add_argument("--min-alert-level", default=None, choices=["suggestion", "warning", "error"])
-    p_lv.add_argument("paths", nargs="*", help="Files or folders to check.")
-    p_lv.set_defaults(func=run_lint_vale)
-
-    p_la = lint_sub.add_parser("all", help="Run both lint-comments and Vale.")
-    add_comments_args(p_la)
-    p_la.add_argument("--no-vale", action="store_true", help="Skip Vale checks.")
-    p_la.add_argument("--min-alert-level", default=None, choices=["suggestion", "warning", "error"])
-    p_la.add_argument("paths", nargs="*", help="Files or folders to check.")
-    p_la.set_defaults(func=cmd_lint_all)
+    p_rules = sub.add_parser("rules", help="List each rule with its severity and description.")
+    p_rules.set_defaults(func=cmd_rules)
 
     p_vale = sub.add_parser("vale", help="Manage Vale binary and packages.")
     vale_sub = p_vale.add_subparsers(dest="vale_action", required=True)
     p_vs = vale_sub.add_parser("sync", help="Install Vale into cache if needed and run `vale sync`.")
     p_vs.add_argument("--force", action="store_true", help="Re-download Vale binary even if cached.")
     p_vs.set_defaults(func=cmd_vale_sync)
-
-    p_check = sub.add_parser("check", help="Alias for `tersely lint all`.")
-    add_comments_args(p_check)
-    p_check.add_argument("--no-vale", action="store_true", help="Skip Vale checks.")
-    p_check.add_argument("--min-alert-level", default=None, choices=["suggestion", "warning", "error"])
-    p_check.add_argument("paths", nargs="*", help="Files or folders to check.")
-    p_check.set_defaults(func=cmd_lint_all)
 
     p_init = sub.add_parser(
         "init", help="Install tersely skills, agents, the Claude Code Stop hook and .vale.ini into a project."
@@ -692,7 +633,7 @@ def main() -> int:
         "check-msg", help="Check a commit message file against Tersely rules, except its known trailers."
     )
     p_msg.add_argument("file", help="Path to the commit message file (e.g., .git/COMMIT_EDITMSG).")
-    p_msg.add_argument("--min-alert-level", default="error", choices=["suggestion", "warning", "error"])
+    add_output_args(p_msg)
     p_msg.set_defaults(func=cmd_check_msg)
 
     args = parser.parse_args()
