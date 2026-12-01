@@ -85,6 +85,8 @@ Then a second reader checks the form of the result.
    In that case, search the comment text of the added lines for them.
    For example, search added lines for characters outside ASCII with Python or `git diff -U0`.
    - Every checker must report no `error` finding before you call the reviewer.
+   - If a finding of `lint-comments` is wrong, suppress it with a directive, such as `tersely: ignore[Rule] <reason>`, and give the reason.
+     Never twist a correct comment to satisfy a wrong finding.
    - Do not run a checker at the same time as the reviewer, or after it.
    - Run these checks in order, reading the result of each check before running the next one:
      - Run the project's formatter check (if configured).

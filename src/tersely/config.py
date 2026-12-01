@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: MIT
+"""The settings of Tersely for a repository."""
+
+from __future__ import annotations
+
+import subprocess
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from tersely.comments.rules import SUPPRESSIBLE
+
+
+def git_root() -> Path | None:
+    try:
+        proc = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False)
+    except OSError:
+        return None
+    if proc.returncode == 0 and proc.stdout.strip():
+        return Path(proc.stdout.strip())
+    return None
+
+
+@dataclass(frozen=True)
+class Config:
+    exclude: list[str] = field(default_factory=list)
+    ignore: list[str] = field(default_factory=list)
+    trailers: list[str] = field(default_factory=list)
+    per_file_ignores: dict[str, list[str]] = field(default_factory=dict)
+    warn: list[str] = field(default_factory=list)
+    line_length: int = 120
+
+
+CONFIG_KEYS = ("exclude", "ignore", "line-length", "per-file-ignores", "trailers", "warn")
+
+
+def string_list(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def load_config(root: Path) -> Config:
+    """Reads the settings of Tersely for the repository at `root`.
+    The file `.tersely.toml` holds the keys at its top level.
+    If it does not exist, the table `[tool.tersely]` of `pyproject.toml` holds them.
+    A missing file, table or key gives the default.
+    Raise ValueError if the file is not valid TOML, or if a table, a key or a value is wrong.
+    An unknown rule ID is a wrong value."""
+    own = root / ".tersely.toml"
+    path = own if own.is_file() else root / "pyproject.toml"
+    if not path.is_file():
+        return Config()
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as err:
+        raise ValueError(f"{path} is not valid TOML: {err}") from err
+    prefix = ""
+    if path is not own:
+        tool = data.get("tool", {})
+        if not isinstance(tool, dict):
+            raise ValueError(f"[tool] in {path} must be a table")
+        data = tool.get("tersely", {})
+        if not isinstance(data, dict):
+            raise ValueError(f"[tool.tersely] in {path} must be a table")
+        prefix = "[tool.tersely] "
+    for key in data:
+        if key not in CONFIG_KEYS:
+            raise ValueError(f'unknown key "{key}" in {prefix}{path}: the keys are {", ".join(CONFIG_KEYS)}')
+    for key in ("exclude", "ignore", "trailers", "warn"):
+        if key in data and not string_list(data[key]):
+            raise ValueError(f"{prefix}{key} in {path} must be a list of strings")
+    for key in ("ignore", "warn"):
+        for rule in data.get(key, []):
+            if rule not in SUPPRESSIBLE:
+                raise ValueError(f'unknown rule "{rule}" in {prefix}{key} of {path}')
+    line_length = data.get("line-length", 120)
+    # TOML reads true as a bool, and bool is a subclass of int.
+    if isinstance(line_length, bool) or not isinstance(line_length, int) or line_length < 1:
+        raise ValueError(f"{prefix}line-length in {path} must be a positive integer")
+    ignores = data.get("per-file-ignores", {})
+    if not isinstance(ignores, dict) or not all(string_list(value) for value in ignores.values()):
+        raise ValueError(f"{prefix}per-file-ignores in {path} must be a table of lists of rule IDs")
+    for glob, rules in ignores.items():
+        for rule in rules:
+            if rule not in SUPPRESSIBLE:
+                raise ValueError(f'unknown rule "{rule}" for "{glob}" in {prefix}per-file-ignores of {path}')
+    return Config(
+        data.get("exclude", []),
+        data.get("ignore", []),
+        data.get("trailers", []),
+        ignores,
+        data.get("warn", []),
+        line_length,
+    )

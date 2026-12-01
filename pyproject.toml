@@ -1,6 +1,6 @@
 [project]
 name = "tersely"
-version = "0.0.1"
+version = "0.0.2.dev0"
 description = "Terse, unambiguous English for technical docs and code comments: Vale rules, tree-sitter comment linter, and agent skills."
 readme = "README.md"
 license = "MIT"
@@ -32,7 +32,7 @@ Issues = "https://github.com/Lynth-KR/tersely/issues"
 
 [project.scripts]
 tersely = "tersely.cli:main"
-lint-comments = "tersely.lint_comments:main"
+lint-comments = "tersely.comments.main:main"
 
 [build-system]
 requires = ["hatchling>=1.26"]
@@ -60,6 +60,10 @@ packages = ["src/tersely"]
 [tool.hatch.build.targets.wheel.force-include]
 "vale/Tersely" = "tersely/data/vale/Tersely"
 "ai" = "tersely/data/ai"
+
+[tool.uv]
+# A project that installs Tersely from a local path rebuilds it when the source changes.
+cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/*.py" }, { file = "vale/**/*.yml" }, { file = "ai/**/*.md" }]
 
 [tool.pyrefly]
 project-includes = ["src", "scripts", "tests"]

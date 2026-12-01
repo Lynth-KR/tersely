@@ -9,13 +9,8 @@ Tersely checks technical English for terse, unambiguous text in documents, code 
 It has five parts:
 
 - **Vale rules** (`vale/Tersely/`): 24 rules for modal verbs, phrasal verbs, passive voice, contractions, ambiguity, American spelling, and the habits of generated text.
-- **Structural comment linter** (`src/tersely/lint_comments.py`): checks the comments of source files for the rules that a program can check.
-  Its rules:
-  - One sentence per line, 120 columns, and 25 words per sentence at most.
-  - ASCII, American spelling, no semicolons, and no modal verb but `can`, `will` and `must`.
-  - No banner, no commented-out code, and a reason for each linter exception.
-  - A C++ comment on lines of its own uses `//`.
-    The rule covers the C++ file types, and a `.h` file counts as C.
+- **Structural comment linter** (`src/tersely/comments/`): checks the comments of source files for the rules that a program can check.
+  Each finding has a rule ID, and a directive in a comment can suppress it (see [Comment linter rules](#comment-linter-rules) and [Inline suppression](#inline-suppression)).
 - **Skill and reviewer** (`ai/`): the skill tells an agent to audit the comments that it writes.
   The reviewer subagent `comment-reviewer` checks the form of a batch of comments.
 - **Stop hook**: when a Claude Code turn ends, it runs the structural linter.
@@ -169,7 +164,10 @@ uvx tersely check-msg .git/COMMIT_EDITMSG
   `--all` checks every comment of the tracked and new files, or of the paths that you name.
   `--base REF` checks the change since the merge base with `REF`.
   `--exclude GLOB` excludes files.
-  If it finds a problem, it prints one finding per line to stderr and exits 1.
+  `--list-rules` prints each rule ID with a description and exits 0.
+  It prints one finding per line to stderr.
+  A finding of a rule in `warn` of the configuration is a warning, with the form `path:line: warning: [Rule] message`.
+  If it finds a problem that is not a warning, it exits 1.
   Outside a git repository, it exits 2.
 - `lint vale` runs Vale on the paths that you name, or on the current folder.
   If `.vale.ini` in the current folder names `Tersely`, Vale uses it.
@@ -191,27 +189,58 @@ The list of trailer keys has these entries:
 
 - Each key that ends in `-by`, such as `Signed-off-by` or `Co-authored-by`.
 - These keys: `Change-Id`, `Fixes`, `Closes`, `Resolves`, `Refs`, `See-also`, `Cc`, `Bug`, `Link`, `Issue` and `Ticket`.
-- The keys in `[tool.tersely] trailers` (see [Configuration](#configuration)).
+- The keys in `trailers` of the configuration (see [Configuration](#configuration)).
 
-Outside a repository, or without `pyproject.toml`, only the first two entries apply.
+Outside a repository, or without a configuration, only the first two entries apply.
 
 ## Configuration
 
-Write the settings in `pyproject.toml` at the root of the repository:
+Write the settings in `.tersely.toml` at the root of the repository, with the keys at the top level:
+
+```toml
+exclude = ["vendor/*", "*.generated.py"]
+ignore = ["British"]
+warn = ["SentenceLength"]
+line-length = 100
+trailers = ["Jira", "Reviewed-on"]
+
+[per-file-ignores]
+"tests/*" = ["SentenceLength"]
+```
+
+If `.tersely.toml` does not exist, Tersely reads the same keys from `[tool.tersely]` in `pyproject.toml` at the root:
 
 ```toml
 [tool.tersely]
 exclude = ["vendor/*", "*.generated.py"]
-trailers = ["Jira", "Reviewed-on"]
+
+[tool.tersely.per-file-ignores]
+"tests/*" = ["SentenceLength"]
 ```
+
+If `.tersely.toml` exists, Tersely does not read `pyproject.toml`.
 
 - `exclude` is a list of globs for the structural comment linter.
   A glob matches the path from the repository root, and `*` also matches `/`.
+  The linter skips the matching files for every rule.
   These globs add to each `--exclude` glob.
+- `ignore` is a list of rule IDs that do not apply to any file.
+  `Suppression` cannot be in the list.
+- `warn` is a list of rule IDs whose findings are warnings.
+  A warning is printed, but it does not make the exit status 1.
+  The `--hook` mode does not print warnings, so an agent fixes only the other findings.
+  If a rule is in `ignore` and in `warn`, the rule does not apply.
+  `Suppression` cannot be in the list.
+- `line-length` is the number of columns of a full line, 120 by default.
+  `LineLength` and `LineBreak` use it.
+- `per-file-ignores` is a table from a glob to a list of rule IDs.
+  The rules do not apply to the files that the glob matches.
+  The globs work as the globs of `exclude` do.
 - `trailers` is a list of trailer keys that `check-msg` does not check.
   The comparison ignores case.
 - A missing file, table or key adds nothing.
-  A value that is not a list of strings is an error.
+  An unknown key, a value of the wrong type or an unknown rule ID is an error.
+  The command prints the error and exits 2.
 
 To disable one Vale rule, set it to `NO` in `.vale.ini`:
 
@@ -220,6 +249,50 @@ To disable one Vale rule, set it to `NO` in `.vale.ini`:
 BasedOnStyles = Tersely
 Tersely.Hedging = NO
 ```
+
+## Comment linter rules
+
+The structural comment linter prints a finding with the ID of its rule.
+`lint-comments --list-rules` prints the same list.
+
+| Rule | Flags |
+|---|---|
+| `Modals` | `should`, `would`, `may`, `might`, `could` and `shall` |
+| `Semicolon` | A semicolon |
+| `British` | A British spelling |
+| `SentenceLength` | A sentence of more than 25 words |
+| `Ascii` | A character outside ASCII, unless it is in backticks |
+| `OneSentencePerLine` | Two sentences on one line |
+| `LineBreak` | A line that breaks inside a sentence before it is full (`line-length`, 120 columns by default) |
+| `LineLength` | A comment line longer than `line-length`. A line is not flagged if a line break does not make it shorter, such as a line with a long URL. A line is also not flagged if the code before the comment reaches the limit |
+| `Banner` | A banner comment |
+| `CommentedOutCode` | A comment that looks like commented-out code |
+| `CppLineComment` | A `/* */` comment on lines of its own in C++. A `.h` file counts as C |
+| `ExceptionReason` | A linter exception, such as `noqa`, `NOLINT` or a Rust `allow` attribute, with no reason next to it |
+| `Suppression` | An invalid Tersely directive. Nothing can suppress this rule |
+
+## Inline suppression
+
+If a finding is wrong, suppress it with a directive.
+A directive is a comment, in any comment syntax that the linter reads:
+
+```python
+x = f(a)  # tersely: ignore[Modals] the sample quotes a style guide
+# tersely: ignore-next-line[Modals, Semicolon] the next line quotes a style guide
+# tersely: off[British] this block quotes a document in British English
+# tersely: on
+```
+
+- `ignore[Rule, Rule] <reason>` suppresses the rules on the line of the comment.
+- `ignore-next-line[Rule, Rule] <reason>` suppresses the rules on the next line.
+- `off[Rule, Rule] <reason>` suppresses the rules from its line to the line of the next `on`.
+- `on` closes each open `off`.
+- A directive needs a rule list and a reason of at least three words.
+  No form disables every rule.
+- An empty rule list, an unknown rule, a missing reason, an `on` with no `off`, and an `off` with no `on` before the end of the file are `Suppression` findings.
+  An invalid directive suppresses nothing.
+- The prose rules skip a directive, and a directive is not a linter exception.
+- Directives work in every mode.
 
 ## Vale rules
 
@@ -254,13 +327,14 @@ Vale shows a finding only at the level `MinAlertLevel` or above.
 
 ## What a finding looks like
 
-The structural linter prints `path:line: message` for each finding:
+The structural linter prints `path:line: [Rule] message` for each finding:
 
 ```text
-demo.py:2: a semicolon: write two sentences
-demo.py:2: the British spelling "colour"
-demo.py:2: the modal verb "may": use can, will or must
-demo.py:2: two sentences on one line: start the second on a line of its own
+demo.py:2: [British] the British spelling "colour"
+demo.py:2: [Modals] the modal verb "may": use can, will or must
+demo.py:2: [OneSentencePerLine] two sentences on one line: start the second on a line of its own
+demo.py:2: [Semicolon] a semicolon: write two sentences
+demo.py:6: [Suppression] tersely: ignore needs a reason of at least three words
 ```
 
 Vale prints the position, the level, the message and the rule:
@@ -281,6 +355,7 @@ It needs `uv` on `PATH`.
 
 - The hook checks the comments that the change adds.
   If a comment breaks a rule, the hook prints the findings and exits 2, and Claude Code asks Claude to fix them.
+  If a finding is wrong, Claude suppresses it with a directive and tells you.
 - A loop guard stops a fix loop that a false finding causes.
   If Claude Code reports that the hook already ran in this turn, and the findings equal those of the last run, the hook exits 0.
   The hook keeps the last findings in the file `tersely-comments-hook` in the git directory.

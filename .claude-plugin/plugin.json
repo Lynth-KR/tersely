@@ -1,6 +1,6 @@
 {
   "name": "tersely",
-  "version": "0.0.1",
+  "version": "0.0.2.dev0",
   "description": "Terse, unambiguous English comment audit skill, structural linter, and Vale rules.",
   "author": {
     "name": "Lynth-KR"

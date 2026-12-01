@@ -332,7 +332,7 @@ def merge_stop_hook(settings_path: Path, tersely_version: str) -> str:
 
 
 def run_lint_comments(args: argparse.Namespace) -> int:
-    from tersely import lint_comments
+    from tersely.comments import main as comments_main
 
     comments_argv: list[str] = []
     if getattr(args, "all", False):
@@ -343,12 +343,14 @@ def run_lint_comments(args: argparse.Namespace) -> int:
         comments_argv.extend(["--exclude", pat])
     if getattr(args, "hook", None):
         comments_argv.extend(["--hook", args.hook])
+    if getattr(args, "list_rules", False):
+        comments_argv.append("--list-rules")
     comments_argv.extend(getattr(args, "paths", []))
 
     old_argv = sys.argv
     try:
         sys.argv = ["lint-comments", *comments_argv]
-        return lint_comments.main()
+        return comments_main.main()
     finally:
         sys.argv = old_argv
 
@@ -531,15 +533,15 @@ def clean_commit_message(raw: str, extra_trailers: frozenset[str] = frozenset())
 
 
 def configured_trailers() -> frozenset[str]:
-    """Reads `[tool.tersely] trailers` from the `pyproject.toml` at the repository root.
+    """Reads `trailers` from the configuration at the repository root, as config.load_config reads it.
     Outside a repository, it returns no keys.
-    Raise ValueError if the value is not a list of strings."""
-    from tersely import lint_comments
+    Raise ValueError if the configuration is invalid."""
+    from tersely import config
 
-    root = lint_comments.git_root()
+    root = config.git_root()
     if root is None:
         return frozenset()
-    return frozenset(key.strip().lower() for key in lint_comments.pyproject_list(root, "trailers"))
+    return frozenset(key.strip().lower() for key in config.load_config(root).trailers)
 
 
 def cmd_check_msg(args: argparse.Namespace) -> int:
@@ -590,6 +592,7 @@ def main() -> int:
 
     p_lc = lint_sub.add_parser("comments", help="Run structural comment linter.")
     add_comments_args(p_lc)
+    p_lc.add_argument("--list-rules", action="store_true", help="Print each rule ID with its description.")
     p_lc.add_argument("paths", nargs="*", help="Files or folders to check.")
     p_lc.set_defaults(func=run_lint_comments)
 

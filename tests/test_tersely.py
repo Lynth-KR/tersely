@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Unit tests for tersely lint_comments and CLI helpers."""
+"""Unit tests for the tersely comment linter and CLI helpers."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -18,7 +19,10 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from tersely import cli, lint_comments
+from tersely import cli
+from tersely import config as tersely_config
+from tersely.comments import changes, extract, findings, rules
+from tersely.config import Config
 
 ROOT = Path(__file__).resolve().parent.parent
 # The linter reads a Rust attribute on any line, so the tests build the text of one at run time.
@@ -51,7 +55,7 @@ def run_lint_comments(
 ) -> subprocess.CompletedProcess[str]:
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), **(env_extra or {})}
     return subprocess.run(
-        [sys.executable, "-m", "tersely.lint_comments", *argv],
+        [sys.executable, "-m", "tersely.comments.main", *argv],
         cwd=cwd,
         env=env,
         input=stdin,
@@ -71,32 +75,32 @@ class LintCommentsTests(unittest.TestCase):
             "a.lua": "--[[ Valid block comment. ]]\n-- Valid line comment.\n",
         }
         for name, text in cases.items():
-            self.assertEqual(lint_comments.file_problems(name, text, None), [], name)
+            self.assertEqual(findings.file_problems(name, text, None), [], name)
 
     def test_svelte_script_comments_checked(self) -> None:
         text = "<script>\n// This should trigger.\n</script>\n"
-        probs = lint_comments.file_problems("App.svelte", text, None)
+        probs = findings.file_problems("App.svelte", text, None)
         self.assertTrue(any("modal verb" in p for p in probs), probs)
 
     def test_marker_change_breaks_runs(self) -> None:
         text = '# Header note\n"""Module docstring."""\n'
-        self.assertEqual(lint_comments.file_problems("mod.py", text, None), [])
+        self.assertEqual(findings.file_problems("mod.py", text, None), [])
 
     def test_sentence_end_before_digit_or_bracket(self) -> None:
         text = "// Wait for the response.\n// 20 ms is the upper bound.\n// *Note* follows.\n"
-        self.assertEqual(lint_comments.file_problems("a.rs", text, None), [])
+        self.assertEqual(findings.file_problems("a.rs", text, None), [])
 
     def test_multiline_rust_expect_reason_accepted(self) -> None:
         text = '#[expect(\n    clippy::too_many_lines,\n    reason = "single parser loop"\n)]\nfn f() {}\n'
-        self.assertEqual(lint_comments.file_problems("a.rs", text, None), [])
+        self.assertEqual(findings.file_problems("a.rs", text, None), [])
 
     def test_month_may_not_flagged_as_modal(self) -> None:
         text = "// Released in May 2026.\n"
-        self.assertEqual(lint_comments.file_problems("a.rs", text, None), [])
+        self.assertEqual(findings.file_problems("a.rs", text, None), [])
 
     def test_sql_comment_statement_is_not_a_comment(self) -> None:
         text = "COMMENT ON TABLE t IS 'This should not trigger.';\n-- This should trigger.\n"
-        probs = lint_comments.file_problems("a.sql", text, None)
+        probs = findings.file_problems("a.sql", text, None)
         self.assertEqual([p.split(":")[1] for p in probs], ["2"], probs)
 
     def test_comment_nodes_of_each_language_are_found(self) -> None:
@@ -114,22 +118,22 @@ class LintCommentsTests(unittest.TestCase):
             "a.c": "// This should trigger.\nint x;\n",
         }
         for name, text in cases.items():
-            found = lint_comments.comments_of(name, text) or {}
-            probs = lint_comments.file_problems(name, text, None)
+            found = extract.comments_of(name, text) or {}
+            probs = findings.file_problems(name, text, None)
             self.assertTrue(found, name)
             self.assertEqual(len(probs), len(found), (name, probs))
 
     def test_c_block_comment_in_h_file_is_not_reported(self) -> None:
         text = "/* A block comment on lines of its own. */\nint x;\n"
-        self.assertEqual(lint_comments.file_problems("a.h", text, None), [])
-        self.assertEqual(len(lint_comments.file_problems("a.hpp", text, None)), 1)
+        self.assertEqual(findings.file_problems("a.h", text, None), [])
+        self.assertEqual(len(findings.file_problems("a.hpp", text, None)), 1)
 
     def test_rust_allow_accepts_a_reason_on_its_line(self) -> None:
         attribute = f"#[{ALLOW}(dead_code)]"
         text = f"{attribute} // Kept for the FFI layer that loads it.\nfn f() {{}}\n"
-        self.assertEqual(lint_comments.file_problems("a.rs", text, None), [])
+        self.assertEqual(findings.file_problems("a.rs", text, None), [])
         bare = f"{attribute}\nfn f() {{}}\n"
-        self.assertEqual(len(lint_comments.file_problems("a.rs", bare, None)), 1)
+        self.assertEqual(len(findings.file_problems("a.rs", bare, None)), 1)
 
     def test_license_and_doc_comments_above_are_not_a_reason(self) -> None:
         cases = {
@@ -141,15 +145,15 @@ class LintCommentsTests(unittest.TestCase):
         }
         for name, texts in cases.items():
             for text in texts:
-                self.assertEqual(len(lint_comments.file_problems(name, text, None)), 1, text)
+                self.assertEqual(len(findings.file_problems(name, text, None)), 1, text)
         ok = "# Kept for the old API.\nx = 1  # noqa\n"
-        self.assertEqual(lint_comments.file_problems("a.py", ok, None), [])
+        self.assertEqual(findings.file_problems("a.py", ok, None), [])
 
     def test_rust_allow_check_runs_only_on_rust_files(self) -> None:
         text = f'x = "#[{ALLOW}(dead_code)]"\n'
-        self.assertEqual(lint_comments.file_problems("a.py", text, None), [])
-        self.assertEqual(lint_comments.file_problems("a.sh", text, None), [])
-        self.assertEqual(len(lint_comments.file_problems("a.rs", f"#[{ALLOW}(dead_code)]\nfn f() {{}}\n", None)), 1)
+        self.assertEqual(findings.file_problems("a.py", text, None), [])
+        self.assertEqual(findings.file_problems("a.sh", text, None), [])
+        self.assertEqual(len(findings.file_problems("a.rs", f"#[{ALLOW}(dead_code)]\nfn f() {{}}\n", None)), 1)
 
     def test_block_doc_comments_are_doc_comments_and_not_a_reason(self) -> None:
         directive = "eslint-disable-next-line"
@@ -168,14 +172,14 @@ class LintCommentsTests(unittest.TestCase):
         }
         for name, texts in cases.items():
             for text in texts:
-                probs = lint_comments.file_problems(name, text, None)
+                probs = findings.file_problems(name, text, None)
                 self.assertTrue(any("no reason" in p for p in probs), (name, text, probs))
         for name, text in {
             "a.ts": f"/* Kept for the old API. */\n// {directive}\nf();\n",
             "a.rs": f"/* Kept for the old API. */\n{attribute}\nfn f() {{}}\n",
             "a.ts ": f"/*** Kept for the old API. */\n// {directive}\nf();\n",
         }.items():
-            self.assertEqual(lint_comments.file_problems(name.strip(), text, None), [], name)
+            self.assertEqual(findings.file_problems(name.strip(), text, None), [], name)
 
     def test_block_doc_comments_get_a_doc_marker_on_every_path(self) -> None:
         cases = {
@@ -183,28 +187,252 @@ class LintCommentsTests(unittest.TestCase):
             "a.jsonc": ("/** Docs. */\n/*! Docs. */\n/**/\n/* Docs. */\n", ["/**", "/*!", "/*"]),
         }
         for name, (text, markers) in cases.items():
-            found = lint_comments.comments_of(name, text) or {}
+            found = extract.comments_of(name, text) or {}
             self.assertEqual([found[n].marker for n in sorted(found) if found[n].text.strip()], markers, name)
             self.assertEqual(found[1].text, "Docs.", name)
 
     def test_cpp_block_comment_on_lines_of_its_own_is_reported_with_a_doc_marker_too(self) -> None:
         for text in ("/** Docs. */\nint x;\n", "/*! Docs. */\nint x;\n", "/* Docs. */\nint x;\n"):
-            probs = lint_comments.file_problems("a.cpp", text, None)
+            probs = findings.file_problems("a.cpp", text, None)
             self.assertEqual(len(probs), 1, (text, probs))
             self.assertIn("use // comments", probs[0])
-        self.assertEqual(lint_comments.file_problems("a.cpp", "int f(/** x */ int y);\n", None), [])
+        self.assertEqual(findings.file_problems("a.cpp", "int f(/** x */ int y);\n", None), [])
+
+    def test_cpp_block_comment_before_code_on_its_line_is_not_reported(self) -> None:
+        call = "void f() {\n  g(1,\n    /*required=*/{}, /*blocked=*/{});\n}\n"
+        self.assertEqual(findings.file_problems("a.cpp", call, None), [])
+        self.assertEqual(findings.file_problems("a.cpp", "/* A. */ int x;\n", None), [])
+        self.assertEqual(findings.file_problems("a.cpp", "int y = g(/* a\n   b */ 2);\n", None), [])
+
+    def test_cpp_block_comment_of_several_lines_is_reported_on_each_line(self) -> None:
+        text = "/*\n * A block.\n */\nint x;\n"
+        lines = [p.split(":")[1] for p in findings.file_problems("a.cpp", text, None) if "CppLineComment" in p]
+        self.assertEqual(lines, ["1", "2", "3"])
 
     def test_diff_path_strips_tab_and_unquotes(self) -> None:
-        self.assertEqual(lint_comments.diff_path("b/a b.py\t"), "a b.py")
-        self.assertEqual(lint_comments.diff_path('"b/a\\"b.py"'), 'a"b.py')
-        self.assertEqual(lint_comments.diff_path('"b/\\303\\251.py"'), "\u00e9.py")
-        self.assertIsNone(lint_comments.diff_path("/dev/null"))
+        self.assertEqual(changes.diff_path("b/a b.py\t"), "a b.py")
+        self.assertEqual(changes.diff_path('"b/a\\"b.py"'), 'a"b.py')
+        self.assertEqual(changes.diff_path('"b/\\303\\251.py"'), "\u00e9.py")
+        self.assertIsNone(changes.diff_path("/dev/null"))
 
     def test_readable_covers_treesitter_languages_and_skips_markdown(self) -> None:
         for ext in ("a.go", "a.c", "a.tsx", "a.java", "a.lua", "a.py"):
-            self.assertTrue(lint_comments.readable(ext), ext)
-        self.assertFalse(lint_comments.readable("README.md"))
-        self.assertFalse(lint_comments.readable("package.json"))
+            self.assertTrue(changes.readable(ext), ext)
+        self.assertFalse(changes.readable("README.md"))
+        self.assertFalse(changes.readable("package.json"))
+
+
+RULE_CASES = {
+    "Modals": ("a.py", "# This may fail.\n"),
+    "Semicolon": ("a.py", "# One; two.\n"),
+    "British": ("a.py", "# The colour is red.\n"),
+    "SentenceLength": ("a.py", "# " + " ".join(["ab"] * 26) + ".\n"),
+    "Ascii": ("a.py", "# The caf\u00e9 is open.\n"),
+    "OneSentencePerLine": ("a.py", "# One is here. Two is here.\n"),
+    "LineBreak": ("a.py", "# One is\n# here.\n"),
+    "LineLength": ("a.py", "# " + " ".join(["abcd"] * 25) + "\n"),
+    "Banner": ("a.py", "# =====\n"),
+    "CommentedOutCode": ("a.py", "# fn main() {\n"),
+    "CppLineComment": ("a.cpp", "/* A block. */\nint x;\n"),
+    "ExceptionReason": ("a.py", "x = 1  # noqa\n"),
+    "Suppression": ("a.py", "# tersely: ignore[Modals]\n"),
+}
+FINDING = re.compile(r"^\S+:\d+: \[(\w+)\] \S")
+
+
+class RuleIdTests(unittest.TestCase):
+    def test_each_rule_has_a_case_and_the_case_reports_it(self) -> None:
+        self.assertEqual(set(RULE_CASES), set(rules.RULES))
+        for rule, (name, text) in RULE_CASES.items():
+            with self.subTest(rule=rule):
+                found = findings.file_problems(name, text, None)
+                self.assertTrue(any(f"[{rule}]" in line for line in found), found)
+
+    def test_every_finding_has_one_known_rule_id(self) -> None:
+        for rule, (name, text) in RULE_CASES.items():
+            for line in findings.file_problems(name, text, None):
+                with self.subTest(rule=rule, line=line):
+                    match = FINDING.match(line)
+                    self.assertIsNotNone(match, line)
+                    assert match is not None
+                    self.assertIn(match.group(1), rules.RULES)
+
+    def test_a_finding_needs_a_known_rule_id(self) -> None:
+        with self.assertRaises(ValueError):
+            rules.make_finding(1, "NoSuchRule", "message")
+
+    def test_the_messages_keep_their_texts(self) -> None:
+        found = findings.file_problems("a.py", "# One; two may.\n", None)
+        self.assertEqual(
+            found,
+            [
+                'a.py:1: [Modals] the modal verb "may": use can, will or must',
+                "a.py:1: [Semicolon] a semicolon: write two sentences",
+            ],
+        )
+
+
+class DirectiveTests(unittest.TestCase):
+    def problems(self, text: str, added: set[int] | None = None, name: str = "a.py") -> list[str]:
+        return findings.file_problems(name, text, added)
+
+    def test_ignore_suppresses_its_rules_on_its_own_line_only(self) -> None:
+        text = (
+            "x = 1  # tersely: ignore[Modals] the sample quotes a style guide\n"
+            "# tersely: ignore[Modals, Semicolon] the sample quotes a style guide\n"
+            "# This may be; here.\n"
+            "# This may be; here too.\n"
+        )
+        found = self.problems(text)
+        self.assertEqual([line.split(" ")[0] for line in found], ["a.py:3:", "a.py:3:", "a.py:4:", "a.py:4:"])
+        text = "# tersely: ignore[Modals] the sample quotes a style guide\n"
+        self.assertEqual(self.problems(text), [])
+        text = "x = 1  # tersely: ignore[Modals] the sample quotes a style guide\n"
+        self.assertEqual(self.problems(text), [])
+
+    def test_ignore_next_line_suppresses_only_the_named_rules_on_the_next_line(self) -> None:
+        text = (
+            "# tersely: ignore-next-line[Modals] the sample quotes a style guide\n"
+            "# This may be; here.\n"
+            "# This may be.\n"
+        )
+        found = self.problems(text)
+        self.assertEqual(
+            found,
+            [
+                "a.py:2: [Semicolon] a semicolon: write two sentences",
+                'a.py:3: [Modals] the modal verb "may": use can, will or must',
+            ],
+        )
+
+    def test_off_and_on_suppress_the_lines_between_them(self) -> None:
+        text = (
+            "# This may be.\n"
+            "# tersely: off[Modals] the block quotes a style guide\n"
+            "# This may be; here.\n"
+            "# This may be.\n"
+            "# tersely: on\n"
+            "# This may be.\n"
+        )
+        found = self.problems(text)
+        self.assertEqual([line.split(" ")[0] for line in found], ["a.py:1:", "a.py:3:", "a.py:6:"])
+        self.assertIn("[Semicolon]", found[1])
+
+    def test_on_closes_every_open_off(self) -> None:
+        text = (
+            "# tersely: off[Modals] the block quotes a style guide\n"
+            "# tersely: off[Semicolon] the block quotes a style guide\n"
+            "# This may be; here.\n"
+            "# tersely: on\n"
+            "# This may be; here.\n"
+        )
+        self.assertEqual([line.split(" ")[0] for line in self.problems(text)], ["a.py:5:", "a.py:5:"])
+
+    def test_directives_work_in_each_comment_syntax(self) -> None:
+        cases = {
+            "a.rs": "// tersely: ignore-next-line[Modals] the sample quotes a style guide\n// This may be.\n",
+            "a.cpp": "// tersely: ignore-next-line[Modals] the sample quotes a style guide\n// This may be.\n",
+            "a.toml": "# tersely: ignore-next-line[Modals] the sample quotes a style guide\n# This may be.\n",
+            "a.tex": "% tersely: ignore-next-line[Modals] the sample quotes a style guide\n% This may be.\n",
+        }
+        for name, text in cases.items():
+            with self.subTest(name=name):
+                self.assertEqual(self.problems(text, name=name), [])
+
+    def test_directives_work_when_only_some_lines_are_in_the_change(self) -> None:
+        text = "# tersely: off[Modals] the block quotes a style guide\n# This may be.\n# tersely: on\n# This may be.\n"
+        found = self.problems(text, {2, 4})
+        self.assertEqual([line.split(" ")[0] for line in found], ["a.py:4:"])
+
+    def test_each_invalid_directive_is_a_suppression_finding_and_suppresses_nothing(self) -> None:
+        reason = "the sample quotes a style guide"
+        cases = [
+            f"# tersely: ignore[] {reason}\n",
+            f"# tersely: ignore {reason}\n",
+            f"# tersely: ignore[Modals,] {reason}\n",
+            f"# tersely: ignore[NoSuchRule] {reason}\n",
+            f"# tersely: ignore[Modals, NoSuchRule] {reason}\n",
+            "# tersely: ignore[Modals]\n",
+            "# tersely: ignore[Modals] two words\n",
+            f"# tersely: ignore-next-line {reason}\n",
+            "# tersely: ignore-next-line[Modals]\n",
+            "# tersely: off[Modals]\n# tersely: on\n",
+            f"# tersely: off {reason}\n# tersely: on\n",
+            f"# tersely: off[Modals] {reason}\n",
+            "# tersely: on\n",
+            "# tersely: on[Modals] because of the sample here\n",
+            "# tersely: on and some words\n",
+            f"# tersely: ignore[Suppression] {reason}\n",
+            f"# tersely: skip[Modals] {reason}\n",
+            f"# tersely: ignore[modals] {reason}\n",
+        ]
+        for text in cases:
+            with self.subTest(text=text):
+                found = self.problems(text + "# This may be.\n")
+                self.assertTrue(any("[Suppression]" in line for line in found), found)
+                self.assertTrue(any("[Modals]" in line for line in found), found)
+
+    def test_an_invalid_directive_reports_on_its_own_line(self) -> None:
+        found = self.problems("x = 1\n# tersely: off[Modals] the block quotes a style guide\ny = 2\n")
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].startswith("a.py:2: [Suppression] "), found)
+
+    def test_a_directive_is_not_checked_by_the_prose_rules(self) -> None:
+        reason = "this may be wrong; it has colour and a caf\u00e9 and is long " + " ".join(["ab"] * 30)
+        self.assertEqual(self.problems(f"# tersely: ignore[Banner] {reason}\n"), [])
+        text = f"# tersely: ignore[Modals] {reason}\n# This is one.\n# Two is here.\n"
+        self.assertEqual(self.problems(text), [])
+
+    def test_a_directive_is_not_a_linter_exception_and_not_a_reason(self) -> None:
+        self.assertEqual(self.problems("# tersely: ignore[Modals] the noqa sample quotes a tool\n"), [])
+        text = "# tersely: ignore-next-line[Modals] the sample quotes a style guide\nx = 1  # noqa\n"
+        found = self.problems(text)
+        self.assertEqual(len(found), 1)
+        self.assertIn("[ExceptionReason]", found[0])
+
+    def test_a_directive_can_suppress_the_exception_rule(self) -> None:
+        text = "# tersely: ignore-next-line[ExceptionReason] the tool wants no reason here\nx = 1  # noqa\n"
+        self.assertEqual(self.problems(text), [])
+
+    def test_a_docstring_line_is_not_a_directive(self) -> None:
+        text = '"""Header.\ntersely: ignore[Modals]\n"""\n'
+        self.assertEqual(self.problems(text), [])
+
+
+class LineLengthTests(unittest.TestCase):
+    def long(self, text: str, name: str = "a.py", config: Config | None = None) -> list[str]:
+        return [p for p in findings.file_problems(name, text, None, config) if "[LineLength]" in p]
+
+    def test_a_comment_line_longer_than_the_width_is_reported(self) -> None:
+        self.assertEqual(self.long("# " + "a" * 118 + "\n"), [])
+        found = self.long("# " + "ab " * 40 + "\n")
+        self.assertEqual(found, ["a.py:1: [LineLength] a line of 121 columns, more than 120: break it"])
+        self.assertEqual(len(self.long("int x;\n/// " + "ab " * 40 + "\n", "a.cpp")), 1)
+        self.assertEqual(len(self.long('def f():\n    """' + "ab " * 40 + '"""\n')), 1)
+
+    def test_a_line_that_a_break_cannot_shorten_is_not_reported(self) -> None:
+        self.assertEqual(self.long("# https://example.com/" + "a" * 120 + "\n"), [])
+        self.assertEqual(self.long("# See " + "a" * 119 + "\n"), [])
+        self.assertEqual(self.long("    //" + "a" * 120 + "\n", "a.cpp"), [])
+
+    def test_a_word_that_fits_on_a_line_of_its_own_is_reported(self) -> None:
+        self.assertEqual(len(self.long("# See " + "ab " * 30 + "https://example.com/" + "a" * 50 + "\n")), 1)
+
+    def test_a_comment_after_code_is_reported_only_if_the_comment_crosses_the_width(self) -> None:
+        code = "x = " + " + ".join(["1"] * 40)
+        self.assertEqual(self.long(code + "  # one two\n"), [])
+        self.assertEqual(len(self.long("x = 1  # " + "ab " * 40 + "\n")), 1)
+        self.assertEqual(len(self.long("int x;  // " + "ab " * 40 + "\n", "a.cpp")), 1)
+        self.assertEqual(len(self.long("int x;  // " + "ab " * 40 + "\n", "a.go")), 1)
+
+    def test_the_line_length_applies_to_line_length_and_line_break(self) -> None:
+        self.assertEqual(len(self.long("# " + "ab " * 15 + "\n", config=Config(line_length=40))), 1)
+        broken = "# One two three\n# four.\n"
+        self.assertEqual(
+            findings.file_problems("a.py", broken, None),
+            ["a.py:1: [LineBreak] a sentence breaks before its line is full: join the next line to it"],
+        )
+        self.assertEqual(findings.file_problems("a.py", broken, None, Config(line_length=15)), [])
 
 
 class CliTests(unittest.TestCase):
@@ -270,7 +498,7 @@ class CliTests(unittest.TestCase):
             self.assertIn("list of strings", stderr.getvalue())
 
     def test_configured_trailers_outside_a_repository_are_empty(self) -> None:
-        with mock.patch.object(lint_comments, "git_root", return_value=None):
+        with mock.patch.object(tersely_config, "git_root", return_value=None):
             self.assertEqual(cli.configured_trailers(), frozenset())
 
     def test_clean_commit_message_strips_nothing_without_git(self) -> None:
@@ -724,6 +952,204 @@ class LintCommentsCommandTests(unittest.TestCase):
                 self.assertEqual(proc.returncode, 2)
                 self.assertIn("exclude", proc.stderr)
                 self.assertIn("list of strings", proc.stderr)
+
+    def write_repo_files(self, tmp: str, files: dict[str, str]) -> None:
+        self.make_repo(tmp, None)
+        for name, text in files.items():
+            (Path(tmp) / name).write_text(text, encoding="utf-8")
+
+    def test_the_output_carries_rule_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.make_repo(tmp, None)
+            proc = run_lint_comments(tmp, "--all")
+            self.assertEqual(proc.returncode, 1)
+            self.assertIn('bad.py:1: [Modals] the modal verb "should"', proc.stderr)
+
+    def test_the_hook_output_carries_rule_ids_and_the_suppression_advice(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.make_repo(tmp, None)
+            proc = run_lint_comments(tmp, "--hook", "claude", stdin="{}")
+            self.assertEqual(proc.returncode, 2, proc.stderr)
+            self.assertIn("bad.py:1: [Modals]", proc.stderr)
+            self.assertIn("tersely: ignore[Rule] <reason>", proc.stderr)
+            self.assertNotIn("leave the comment", proc.stderr)
+
+    def test_directives_work_in_each_mode(self) -> None:
+        text = "# tersely: ignore[Modals] the sample quotes a style guide\n# This should trigger.\nx = 1\n"
+        text = text.replace("# tersely: ignore[Modals]", "# tersely: ignore-next-line[Modals]")
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write_repo_files(tmp, {"bad.py": text})
+            for argv in (("--all",), (), ("--hook", "claude"), ("--hook", "generic")):
+                with self.subTest(argv=argv):
+                    proc = run_lint_comments(tmp, *argv, stdin="{}")
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+                    self.assertEqual(proc.stderr, "")
+
+    def test_per_file_ignores_apply_to_the_matching_files_only(self) -> None:
+        config = '[per-file-ignores]\n"bad.py" = ["Modals"]\n"sub/*" = ["Modals", "Semicolon"]\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write_repo_files(tmp, {".tersely.toml": config, "other.py": "# This should trigger; here.\n"})
+            (Path(tmp) / "sub").mkdir()
+            (Path(tmp) / "sub" / "c.py").write_text("# This should trigger; here.\n", encoding="utf-8")
+            proc = run_lint_comments(tmp, "--all")
+            self.assertEqual(proc.returncode, 1)
+            self.assertNotIn("bad.py", proc.stderr)
+            self.assertNotIn("sub/c.py", proc.stderr)
+            self.assertIn("other.py:1: [Modals]", proc.stderr)
+            self.assertIn("other.py:1: [Semicolon]", proc.stderr)
+
+    def test_per_file_ignores_work_in_pyproject(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.make_repo(tmp, '[tool.tersely.per-file-ignores]\n"*.py" = ["Modals"]\n')
+            self.assertEqual(run_lint_comments(tmp, "--all").returncode, 0)
+
+    def test_a_tersely_toml_takes_precedence_over_pyproject(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.make_repo(tmp, '[tool.tersely]\nexclude = ["bad.py"]\n')
+            self.assertEqual(run_lint_comments(tmp, "--all").returncode, 0)
+            (Path(tmp) / ".tersely.toml").write_text("trailers = []\n", encoding="utf-8")
+            self.assertEqual(run_lint_comments(tmp, "--all").returncode, 1)
+            (Path(tmp) / ".tersely.toml").write_text('exclude = ["bad.py"]\n', encoding="utf-8")
+            (Path(tmp) / "pyproject.toml").write_text("[tool.tersely\n", encoding="utf-8")
+            self.assertEqual(run_lint_comments(tmp, "--all").returncode, 0)
+
+    def test_the_configuration_has_one_loader_for_the_trailers_too(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            (Path(tmp) / ".tersely.toml").write_text('trailers = ["Jira"]\n', encoding="utf-8")
+            (Path(tmp) / "pyproject.toml").write_text('[tool.tersely]\ntrailers = ["Team"]\n', encoding="utf-8")
+            old = Path.cwd()
+            self.addCleanup(os.chdir, old)
+            os.chdir(tmp)
+            self.assertEqual(cli.configured_trailers(), frozenset({"jira"}))
+            (Path(tmp) / ".tersely.toml").write_text('per-file-ignores = {"*.py" = ["Nope"]}\n', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                cli.configured_trailers()
+
+    def test_a_bad_configuration_is_an_error(self) -> None:
+        cases = {
+            "unknown = 1\n": 'unknown key "unknown"',
+            "exclude = 1\n": "exclude",
+            "trailers = [1]\n": "trailers",
+            'per-file-ignores = ["a"]\n': "per-file-ignores",
+            'ignore = "Modals"\n': "list of strings",
+            "ignore = [1]\n": "list of strings",
+            'ignore = ["NoSuchRule"]\n': 'unknown rule "NoSuchRule"',
+            'ignore = ["Suppression"]\n': 'unknown rule "Suppression"',
+            'per-file-ignores = {"*.py" = "Modals"}\n': "per-file-ignores",
+            'per-file-ignores = {"*.py" = ["NoSuchRule"]}\n': 'unknown rule "NoSuchRule"',
+            'per-file-ignores = {"*.py" = ["Suppression"]}\n': 'unknown rule "Suppression"',
+            'warn = "Modals"\n': "list of strings",
+            'warn = ["NoSuchRule"]\n': 'unknown rule "NoSuchRule" in',
+            'warn = ["Suppression"]\n': 'unknown rule "Suppression"',
+            'line-length = "120"\n': "line-length",
+            "line-length = 0\n": "positive integer",
+            "line-length = true\n": "positive integer",
+            "line-length = 1.5\n": "positive integer",
+        }
+        for text, message in cases.items():
+            for name, body in ((".tersely.toml", text), ("pyproject.toml", "[tool.tersely]\n" + text)):
+                with self.subTest(file=name, text=text), tempfile.TemporaryDirectory() as tmp:
+                    self.write_repo_files(tmp, {name: body})
+                    proc = run_lint_comments(tmp, "--all")
+                    self.assertEqual(proc.returncode, 2, proc.stderr)
+                    self.assertIn(message, proc.stderr)
+                    self.assertNotIn("Traceback", proc.stderr)
+
+    def test_ignore_turns_a_rule_off_everywhere_and_combines_with_the_other_ways(self) -> None:
+        text = (
+            "# This should trigger; here.\n"
+            "# tersely: ignore-next-line[Semicolon] the sample quotes a style guide\n"
+            "# One; two.\n"
+        )
+        for name, body in (
+            (".tersely.toml", 'ignore = ["Modals"]\n'),
+            ("pyproject.toml", '[tool.tersely]\nignore = ["Modals"]\n'),
+        ):
+            with self.subTest(file=name), tempfile.TemporaryDirectory() as tmp:
+                self.write_repo_files(tmp, {name: body, "bad.py": text, "sub.py": "# This should trigger.\n"})
+                proc = run_lint_comments(tmp, "--all")
+                self.assertEqual(proc.returncode, 1, proc.stderr)
+                self.assertNotIn("[Modals]", proc.stderr)
+                self.assertIn("bad.py:1: [Semicolon]", proc.stderr)
+                self.assertNotIn("bad.py:3", proc.stderr)
+                self.assertNotIn("sub.py", proc.stderr)
+        with tempfile.TemporaryDirectory() as tmp:
+            config = 'ignore = ["Modals"]\n[per-file-ignores]\n"bad.py" = ["Semicolon"]\n'
+            self.write_repo_files(tmp, {".tersely.toml": config, "bad.py": text})
+            self.assertEqual(run_lint_comments(tmp, "--all").returncode, 0)
+
+    def test_a_bad_configuration_in_hook_mode_goes_through_the_loop_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write_repo_files(tmp, {".tersely.toml": "unknown = 1\n"})
+            first = run_lint_comments(tmp, "--hook", "claude", stdin="{}")
+            self.assertEqual(first.returncode, 2, first.stderr)
+            self.assertIn('unknown key "unknown"', first.stderr)
+            again = run_lint_comments(tmp, "--hook", "claude", stdin='{"stop_hook_active": true}')
+            self.assertEqual(again.returncode, 0, again.stderr)
+
+    def test_warn_reports_a_rule_as_a_warning_that_does_not_fail(self) -> None:
+        for name, body in (
+            (".tersely.toml", 'warn = ["Modals"]\n'),
+            ("pyproject.toml", '[tool.tersely]\nwarn = ["Modals"]\n'),
+        ):
+            with self.subTest(file=name), tempfile.TemporaryDirectory() as tmp:
+                self.write_repo_files(tmp, {name: body})
+                proc = run_lint_comments(tmp, "--all")
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertIn('bad.py:1: warning: [Modals] the modal verb "should"', proc.stderr)
+                (Path(tmp) / "bad.py").write_text("# This should trigger; here.\n", encoding="utf-8")
+                proc = run_lint_comments(tmp, "--all")
+                self.assertEqual(proc.returncode, 1, proc.stderr)
+                self.assertIn("bad.py:1: [Semicolon]", proc.stderr)
+                self.assertIn("bad.py:1: warning: [Modals]", proc.stderr)
+
+    def test_a_hook_does_not_show_or_fail_on_warnings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write_repo_files(tmp, {".tersely.toml": 'warn = ["Modals"]\n'})
+            for mode in ("claude", "generic"):
+                with self.subTest(mode=mode):
+                    proc = run_lint_comments(tmp, "--hook", mode, stdin="{}")
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+                    self.assertEqual(proc.stderr, "")
+
+    def test_ignore_wins_over_warn(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write_repo_files(tmp, {".tersely.toml": 'ignore = ["Modals"]\nwarn = ["Modals"]\n'})
+            proc = run_lint_comments(tmp, "--all")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stderr, "")
+
+    def test_line_length_in_the_configuration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write_repo_files(
+                tmp, {".tersely.toml": "line-length = 30\n", "bad.py": "# One two three four five six seven.\n"}
+            )
+            proc = run_lint_comments(tmp, "--all")
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            self.assertIn("bad.py:1: [LineLength] a line of 36 columns, more than 30", proc.stderr)
+
+    def test_list_rules_prints_each_rule_and_exits_zero(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ceiling = {"GIT_CEILING_DIRECTORIES": str(Path(tmp).resolve().parent)}
+            env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), **ceiling}
+            runs = (
+                run_lint_comments(tmp, "--list-rules", env_extra=ceiling),
+                subprocess.run(
+                    [sys.executable, "-m", "tersely.cli", "lint", "comments", "--list-rules"],
+                    cwd=tmp,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                ),
+            )
+            for proc in runs:
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(proc.stderr, "")
+                ids = [line.split(":", 1)[0] for line in proc.stdout.splitlines()]
+                self.assertEqual(ids, list(rules.RULES))
+                self.assertTrue(all(line.split(": ", 1)[1].strip() for line in proc.stdout.splitlines()))
 
 
 if __name__ == "__main__":
