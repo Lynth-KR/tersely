@@ -1,7 +1,7 @@
 - id: check
   name: tersely check
   description: Check the comments and the Markdown of the staged files for the tersely rules.
-  entry: tersely check
+  entry: tersely check --no-warn-ignored
   language: python
   types: [text]
 

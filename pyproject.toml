@@ -1,6 +1,6 @@
 [project]
 name = "tersely"
-version = "0.0.3"
+version = "0.0.4"
 description = "Terse, unambiguous English for technical docs and code comments: Vale rules, tree-sitter comment linter, and agent skills."
 readme = "README.md"
 license = "MIT"
@@ -50,14 +50,19 @@ only-include = [
   "LICENSES",
   "REUSE.toml",
   "ruff.toml",
+  "hatch_build.py",
 ]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tersely"]
 
+[tool.hatch.build.targets.wheel.hooks.custom]
+# `hatch_build.py` puts the binary of `tersely-vale` into the wheel, with the tag of its platform.
+
 [tool.hatch.build.targets.wheel.force-include]
 "vale/Tersely" = "tersely/data/vale/Tersely"
 "ai" = "tersely/data/ai"
+"tests/cases.json" = "tersely/data/cases.json"
 
 [tool.uv]
 # A project that installs Tersely from a local path rebuilds it when the source changes.
@@ -67,3 +72,8 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/*.py" }, { file = "v
 project-includes = ["src", "scripts", "tests"]
 search-path = ["src", "."]
 preset = "basic"
+
+[tool.tersely]
+# `scripts/sync-agents.py` replaces each line such as `{{include:need}}` in `ai/` with the text of that file.
+# The line is not prose, and the generated copies that the rules check hold the text in its place.
+block-ignores = ['(?m)^\{\{[\w:-]+\}\}$']

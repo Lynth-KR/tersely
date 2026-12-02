@@ -18,16 +18,25 @@ To sign off the commits that you already made, run `git rebase --signoff main`, 
 
 ## Before you open a pull request
 
-Edit `ai/`, not the generated copies in `.claude/`, `.agents/`, `.codex/` and `hooks/hooks.json`.
+Edit `ai/`, not the generated copies in `.claude/`.
 Then generate the copies with `python3 scripts/sync-agents.py`.
+The script also writes the version and the agents of `.claude-plugin/plugin.json`.
 
-Run these checks:
+Vale is the submodule `vendor/vale`, and `vale-patch/` holds the files that Tersely adds to it.
+`scripts/build-vale.py` builds `build/tersely-vale` from them with Go, and a checkout of Tersely uses that binary.
+`--test` also runs the Go tests of the patch.
+
+Run these checks.
+The checks need Go, which builds `tersely-vale` from the submodule `vendor/vale`.
+The unit tests run in parallel with `unittest-parallel`, which `python3 -m pip install unittest-parallel` installs.
 
 ```sh
+git submodule update --init
+python3 scripts/build-vale.py --test
 python3 scripts/sync-agents.py --check
-python3 -m unittest discover -s tests
+python3 -m unittest_parallel -s tests --level test
 python3 tests/run_tests.py
-tersely check src scripts tests vale README.md
+tersely check src scripts tests vale vale-patch README.md docs
 ```
 
 [dco]: https://developercertificate.org/

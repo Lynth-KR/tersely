@@ -1,9 +1,0 @@
-# SPDX-License-Identifier: MIT
-# Do not use a semicolon.
-# Write two sentences instead.
-extends: existence
-message: "A semicolon: write two sentences."
-level: error
-nonword: true
-tokens:
-  - ';'

@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
 # A reason given without giving the reason.
 #
-# "for various reasons" and "due to the nature of the system" occupy the slot where the explanation belongs.
-# If the reason is lost to history, write "nobody remembers why".
-# That is more useful than a phrase that implies the reason is known.
+# `for various reasons` and `due to the nature of the system` occupy the slot where the explanation belongs.
+# If nobody knows the reason any more, write `nobody remembers why`.
+# That is more useful than a phrase that implies that someone knows the reason.
 extends: existence
 message: "Non-reason: '%s'. Give the actual reason or admit it is unknown."
 level: error

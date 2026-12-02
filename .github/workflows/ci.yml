@@ -11,19 +11,20 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - name: Install Vale
+        with:
+          submodules: true
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: vendor/vale/go.mod
+          cache-dependency-path: vendor/vale/go.sum
+      - name: Build tersely-vale, and run the Go tests of the patch
+        run: python3 scripts/build-vale.py --test
+      # The wheel comes from the source tree, so it holds build/tersely-vale, and the tests run that binary.
+      - name: Build the sdist and the wheel, and install the wheel, ruff, pyrefly, reuse and unittest-parallel
         run: |
-          VALE_VER=3.29.0
-          ASSET="vale_${VALE_VER}_Linux_64-bit.tar.gz"
-          curl -fsSL "https://github.com/errata-ai/vale/releases/download/v${VALE_VER}/${ASSET}" -o "/tmp/${ASSET}"
-          echo "00356ae1bacd1160aa415664f3ed0d34ce9ef5319c61d31123a97366ea1a2f64  /tmp/${ASSET}" | sha256sum -c -
-          tar -xzf "/tmp/${ASSET}" -C /tmp vale
-          sudo mv /tmp/vale /usr/local/bin/vale
-          rm "/tmp/${ASSET}"
-      - name: Build the sdist and the wheel, and install the wheel, ruff, pyrefly and reuse
-        run: |
-          python3 -m pip install --break-system-packages build ruff pyrefly reuse
-          python3 -m build --outdir dist
+          python3 -m pip install --break-system-packages build ruff pyrefly reuse unittest-parallel
+          python3 -m build --sdist --outdir dist
+          python3 -m build --wheel --outdir dist
           python3 -m pip install --break-system-packages dist/*.whl
       - name: Run REUSE license check
         run: reuse lint
@@ -37,21 +38,29 @@ jobs:
       - name: Run tersely on repository
         run: |
           tersely --version
-          tersely check src scripts tests vale README.md
+          tersely check --max-warnings 0
       - name: Run unit tests
-        run: python3 -m unittest discover -s tests -v
+        run: python3 -m unittest_parallel -s tests --level test -v
       - name: Run Vale rule tests
         run: python3 tests/run_tests.py
-      - name: Package Tersely.zip
-        run: |
-          rm -rf /tmp/tersely-pkg && mkdir -p /tmp/tersely-pkg/Tersely
-          cp -r vale/Tersely/* LICENSE NOTICE /tmp/tersely-pkg/Tersely/
-          (cd /tmp/tersely-pkg && zip -r "${GITHUB_WORKSPACE}/Tersely.zip" Tersely)
-      - name: Upload package artifact
-        uses: actions/upload-artifact@v7
+
+  # A wheel for each platform, each with its binary of tersely-vale, and the sdist.
+  wheels:
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
         with:
-          name: Tersely
-          path: Tersely.zip
+          submodules: true
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: vendor/vale/go.mod
+          cache-dependency-path: vendor/vale/go.sum
+      - name: Build the wheels and the sdist
+        run: |
+          python3 -m pip install --break-system-packages build
+          python3 scripts/build-wheels.py --out dist
       - name: Upload Python distributions
         uses: actions/upload-artifact@v7
         with:
@@ -87,17 +96,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: Tersely
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
-        with:
-          files: Tersely.zip
 
   pypi:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: test
+    needs: wheels
     runs-on: ubuntu-24.04
     environment:
       name: pypi

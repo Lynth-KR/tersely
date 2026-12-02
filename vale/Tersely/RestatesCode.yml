@@ -10,7 +10,7 @@ level: error
 ignorecase: true
 nonword: true
 tokens:
-  # A sentence such as "This function returns ..." repeats the signature.
+  # A sentence such as `This function returns ...` repeats the signature.
   - '(?<!that\s)\bThis\s+(?:function|method|class|helper|module|file|script|property|field)\s+(?:is\s+responsible\s+for\s+|simply\s+|just\s+)?(?:return(?:s|ing)?|tak(?:e|es|ing)|accept(?:s|ing)?|do(?:es|ing)?(?!\s+(?:neither|not)\b)|handl(?:e|es|ing)|manag(?:e|es|ing)|perform(?:s|ing)?|provid(?:e|es|ing)|allow(?:s|ing)?|enabl(?:e|es|ing)|represent(?:s|ing)?|stor(?:e|es|ing)|hold(?:s|ing)?)\b'
   - '\b(?:Helper|Utility|Convenience)\s+(?:function|method|class|type)\b'
   - '\bA\s+(?:simple|small|thin|lightweight)\s+wrapper\s+(?:around|for|over)\b'

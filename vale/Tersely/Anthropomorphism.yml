@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Giving code intentions that it does not have.
 #
-# "The parser wants a trailing newline" is shorthand that hides the actual rule.
+# `The parser wants a trailing newline` is shorthand that hides the actual rule.
 # The rule is that the parser reports an error without a trailing newline.
 # Intent language reads fluently but leaves the reader unable to predict the behavior.
 extends: existence

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Adjectives that narrow nothing.
 #
-# In "Returns the appropriate handler for the given request", which handler is meant?
+# In `Returns the appropriate handler for the given request`, which handler does it mean?
 # Appropriate to what?
 # The qualifier is there because the sentence felt short, not because it carries a constraint.
 # If you delete the adjective, the sentence means exactly the same thing.

@@ -10,13 +10,13 @@ level: error
 ignorecase: true
 nonword: true
 tokens:
-  # `is not just a tool — it's a platform`
+  # The rule matches `is not just a tool — it's a platform`.
   - '\b(?:(?:is|are|was|were|it.s|they.re)\s+not|isn.t|aren.t|wasn.t|weren.t)\s+(?:just|only|merely|simply)\b[^.!?]{0,80}[—–,;:]\s*(?:it.s|they.re|it\s+is|they\s+are|but|rather)\b'
-  # "This isn't a refactor. It's a rewrite."
+  # The rule matches `This isn't a refactor. It's a rewrite`.
   - '\b(?:isn.t|aren.t|wasn.t|weren.t|is\s+not|are\s+not)\s+(?:a|an|the)\b[^.!?]{0,60}\.\s+(?:It.s|They.re|It\s+is|They\s+are)\s+(?:a|an|the)\b'
-  # "not only X but also Y"
+  # The rule matches `not only X but also Y`.
   - '\bnot\s+only\b[^.!?]{0,80}\bbut\s+also\b'
-  # `not just about X — but Y`
+  # The rule matches `not just about X — but Y`.
   - '\bnot\s+(?:just|merely|simply)\s+(?:about|a|an|the)\b[^.!?]{0,60}[—–,]\s*but\b'
-  # "less about X, more about Y"
+  # The rule matches `less about X, more about Y`.
   - '\bless\s+about\b[^.!?]{0,60}\band\s+more\s+about\b'

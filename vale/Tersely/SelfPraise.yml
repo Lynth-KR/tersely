@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Comments that rate the code instead of explaining it.
 #
-# Phrases such as "This ensures correctness", "for better readability", and "handles this gracefully" assert a virtue.
+# Phrases such as `This ensures correctness`, `for better readability`, and `handles this gracefully` assert a virtue.
 # The reader cannot check this virtue, and the compiler does not enforce it.
 # Instead, say what breaks without the line.
 extends: existence

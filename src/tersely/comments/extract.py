@@ -307,13 +307,4 @@ def comments_of(path: str, text: str) -> dict[int, Comment] | None:
         found = scan(text, syntax)
     if found and text.startswith("#!"):
         found.pop(1, None)
-    fenced = False
-    for number in sorted(found):
-        comment = found[number]
-        if comment.text.lstrip().startswith("```"):
-            fenced = not fenced
-            comment.code = True
-            continue
-        indented = comment.text.startswith("    ") or comment.text.lstrip().startswith((">>>", "$ "))
-        comment.code = comment.code or fenced or indented
     return found

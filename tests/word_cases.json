@@ -1,0 +1,42 @@
+{
+  "Modals": {
+    "positive": [
+      "The caller should validate the input.",
+      "This step may fail on missing files."
+    ],
+    "negative": [
+      "The caller must validate the input.",
+      "This step can fail on missing files.",
+      "Released in May 2026."
+    ]
+  },
+  "Semicolon": {
+    "positive": [
+      "Build the engine; then run the tests."
+    ],
+    "negative": [
+      "Build the engine, then run the tests."
+    ]
+  },
+  "British": {
+    "positive": [
+      "Normalize the colour and behaviour.",
+      "The centre of the glyph is cached.",
+      "The Colour of the NEIGHBOUR is set."
+    ],
+    "negative": [
+      "Normalize the color and behavior.",
+      "The center of the glyph is cached.",
+      "Call ordered_neighbour_is_there first.",
+      "Call neighbourCount or ColourMap first."
+    ]
+  },
+  "SentenceLength": {
+    "positive": [
+      "One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four twenty-five twenty-six."
+    ],
+    "negative": [
+      "Keep each sentence under twenty-five words so readers parse it quickly."
+    ]
+  }
+}

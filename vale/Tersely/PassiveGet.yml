@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+# The get-passive, such as `gets run` or `got deleted`, which `PassiveVoice` does not match.
+# Tersely reports this rule as `PassiveVoice`, because one Vale rule file holds one sequence.
+# The participle follows the verb right away, so a determiner and an adjective, as in `gets a fixed date`, do not match.
+extends: sequence
+message: "STE: passive voice. Name the agent and use the active voice."
+level: warning
+tokens:
+  - pattern: '(?i)\b(?:get|gets|got|getting|gotten)\b'
+  - tag: VBN
+    pattern: '(?i)^(?!wrong$).*'

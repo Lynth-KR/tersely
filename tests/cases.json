@@ -29,16 +29,6 @@
       "Fix the off-by-one bound in the loop."
     ]
   },
-  "British": {
-    "positive": [
-      "Normalize the colour and behaviour.",
-      "The centre of the glyph is cached."
-    ],
-    "negative": [
-      "Normalize the color and behavior.",
-      "The center of the glyph is cached."
-    ]
-  },
   "Ceremony": {
     "positive": [
       "Note that the cache clears on restart.",
@@ -47,6 +37,20 @@
     "negative": [
       "The cache clears on restart.",
       "The solver runs twice."
+    ]
+  },
+  "CodeName": {
+    "positive": [
+      "Call ordered_neighbour first.",
+      "Pass neighbourCount to the solver.",
+      "Read std::vector and run() here.",
+      "Skip _private in the list."
+    ],
+    "negative": [
+      "Call `ordered_neighbour` first.",
+      "Push the code to GitHub and PyPI.",
+      "Read https://example.com/a_b first.",
+      "Use Python 3.11 on macOS."
     ]
   },
   "Contractions": {
@@ -110,17 +114,6 @@
       "Store a sentinel byte at the end."
     ]
   },
-  "Modals": {
-    "positive": [
-      "The caller should validate the input.",
-      "This step may fail on missing files."
-    ],
-    "negative": [
-      "The caller must validate the input.",
-      "This step can fail on missing files.",
-      "Released in May 2026."
-    ]
-  },
   "NegativeParallelism": {
     "positive": [
       "It is not just a linter — it is a workflow.",
@@ -140,6 +133,17 @@
       "Use a single pipeline to speed up builds.",
       "Replace spaces with an underscore.",
       "Identifier names allow underscores."
+    ]
+  },
+  "PassiveGet": {
+    "positive": [
+      "The test gets run twice.",
+      "The file got deleted by the cleanup."
+    ],
+    "negative": [
+      "The synthetic fonts get a fixed date.",
+      "A model easily gets wrong by hand.",
+      "The parser gets the next token."
     ]
   },
   "PassiveVoice": {
@@ -190,22 +194,6 @@
     ],
     "negative": [
       "Return an error when a key is missing."
-    ]
-  },
-  "Semicolon": {
-    "positive": [
-      "Build the engine; then run the tests."
-    ],
-    "negative": [
-      "Build the engine, then run the tests."
-    ]
-  },
-  "SentenceLength": {
-    "positive": [
-      "One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four twenty-five twenty-six."
-    ],
-    "negative": [
-      "Keep each sentence under twenty-five words so readers parse it quickly."
     ]
   },
   "Transitions": {

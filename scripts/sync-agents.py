@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Sync vendor-neutral AI sources in ai/ to platform adapters configured in scripts/agents.toml.
+"""Generate `.claude/skills` and `.claude/agents` from the sources in `ai/`, with their includes.
 
 The sync also deletes each file under the generated folders that no source produces, and --check reports it.
-It also writes the version of tersely into `.claude-plugin/plugin.json`, and keeps every other byte of that file."""
+It also writes the version of tersely and the list of agents into `.claude-plugin/plugin.json`, and keeps every other
+byte of that file."""
 
 from __future__ import annotations
 
@@ -12,7 +13,6 @@ import importlib
 import json
 import re
 import sys
-import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -20,75 +20,43 @@ sys.path.insert(0, str(ROOT / "src"))
 cli = importlib.import_module("tersely.cli")
 
 AI_DIR = ROOT / "ai"
-CONFIG_PATH = ROOT / "scripts" / "agents.toml"
 PLUGIN_PATH = ROOT / ".claude-plugin" / "plugin.json"
-DEFAULT_TARGETS = list(cli.PLATFORMS)
+GENERATED_ROOTS = [ROOT / ".claude" / "skills", ROOT / ".claude" / "agents"]
 
 
-def load_config() -> tuple[list[str], dict[str, str], dict[str, str]]:
-    if not CONFIG_PATH.is_file():
-        return DEFAULT_TARGETS, dict(cli.DEFAULT_REVIEWER_MODELS), dict(cli.DEFAULT_REASONING_EFFORT)
-    data = tomllib.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-    agents_cfg = data.get("agents", {})
-    targets = list(agents_cfg.get("targets", DEFAULT_TARGETS))
-    unknown = [t for t in targets if t not in cli.PLATFORMS]
-    if unknown:
-        raise SystemExit(f"error: unknown target in scripts/agents.toml: {', '.join(unknown)}")
-    reviewer = {**cli.DEFAULT_REVIEWER_MODELS, **agents_cfg.get("reviewer", {})}
-    effort = {**cli.DEFAULT_REASONING_EFFORT, **agents_cfg.get("reasoning_effort", {})}
-    return targets, reviewer, effort
-
-
-def plugin_manifest(text: str, version: str) -> str:
-    """Return the manifest text with the value of its `version` field set to `version`."""
-    pattern = re.compile(r'("version"\s*:\s*)"[^"]*"')
-    if not pattern.search(text):
-        raise SystemExit(f"error: {PLUGIN_PATH.relative_to(ROOT)} has no version field")
-    return pattern.sub(lambda m: f"{m.group(1)}{json.dumps(version)}", text, count=1)
+def plugin_manifest(text: str, version: str, agents: list[str]) -> str:
+    """Returns the manifest text with its `version` set to `version` and its `agents` set to `agents`."""
+    fields = {
+        "version": (re.compile(r'("version"\s*:\s*)"[^"]*"'), json.dumps(version)),
+        "agents": (re.compile(r'("agents"\s*:\s*)\[[^\]]*\]'), json.dumps(agents)),
+    }
+    for name, (pattern, value) in fields.items():
+        if not pattern.search(text):
+            raise SystemExit(f"error: {PLUGIN_PATH.relative_to(ROOT)} has no {name} field")
+        text = pattern.sub(lambda m, value=value: f"{m.group(1)}{value}", text, count=1)
+    return text
 
 
 def expected_files() -> dict[Path, str]:
-    targets, reviewer, effort = load_config()
+    shared = AI_DIR / "shared"
     outputs: dict[Path, str] = {}
-    skills_dir = AI_DIR / "skills"
-    if skills_dir.is_dir():
-        for skill_md in sorted(skills_dir.glob("*/SKILL.md")):
-            skill_name = skill_md.parent.name
-            template = skill_md.read_text(encoding="utf-8")
-            for platform in targets:
-                dest = ROOT / cli.skill_dest(platform, skill_name)
-                outputs[dest] = cli.render_skill(template, platform, reviewer[platform])
-
-    agents_dir = AI_DIR / "agents"
-    if agents_dir.is_dir():
-        for agent_md in sorted(agents_dir.glob("*.md")):
-            template = agent_md.read_text(encoding="utf-8")
-            for platform in targets:
-                dest = ROOT / cli.agent_dest(platform, agent_md.stem)
-                outputs[dest] = cli.render_agent(template, platform, reviewer[platform], effort.get(platform))
-
-    if "claude" in targets:
-        hooks = {"hooks": {"Stop": [cli.stop_hook_entry(cli.pkg_version())]}}
-        outputs[ROOT / "hooks" / "hooks.json"] = json.dumps(hooks, indent=2) + "\n"
-
+    for skill_md in cli.skill_sources(AI_DIR):
+        outputs[ROOT / cli.skill_dest(skill_md.parent.name)] = cli.expand_includes(
+            skill_md.read_text(encoding="utf-8"), shared
+        )
+    agents = cli.agent_sources(AI_DIR)
+    for agent_md in agents:
+        outputs[ROOT / cli.agent_dest(agent_md.stem)] = cli.expand_includes(
+            agent_md.read_text(encoding="utf-8"), shared
+        )
     if PLUGIN_PATH.is_file():
-        outputs[PLUGIN_PATH] = plugin_manifest(PLUGIN_PATH.read_text(encoding="utf-8"), cli.pkg_version())
-
+        listed = [f"./{cli.agent_dest(agent_md.stem).as_posix()}" for agent_md in agents]
+        outputs[PLUGIN_PATH] = plugin_manifest(PLUGIN_PATH.read_text(encoding="utf-8"), cli.pkg_version(), listed)
     return outputs
 
 
-GENERATED_ROOTS = [
-    ROOT / ".claude" / "skills",
-    ROOT / ".claude" / "agents",
-    ROOT / ".agents" / "skills",
-    ROOT / ".agents" / "agents",
-    ROOT / ".codex" / "agents",
-    ROOT / "hooks",
-]
-
-
 def unexpected_files(expected: set[Path]) -> list[Path]:
-    """List each file under a generated root that expected_files() does not name."""
+    """List each file under a generated root that `expected_files()` does not name."""
     return sorted(
         p for root in GENERATED_ROOTS if root.is_dir() for p in root.rglob("*") if p.is_file() and p not in expected
     )
@@ -96,7 +64,7 @@ def unexpected_files(expected: set[Path]) -> list[Path]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="Exit non-zero if adapters are out of sync.")
+    parser.add_argument("--check", action="store_true", help="Exit non-zero if the generated files are out of sync.")
     args = parser.parse_args()
 
     outputs = expected_files()
@@ -120,10 +88,10 @@ def main() -> int:
             for p in extra:
                 print(f"UNEXPECTED: {p.relative_to(ROOT)}", file=sys.stderr)
             return 1
-        print(f"OK: {len(outputs)} adapter files in sync.")
+        print(f"OK: {len(outputs)} generated files in sync.")
         return 0
 
-    print(f"Synced {len(outputs)} adapter files ({len(stale)} updated, {len(extra)} removed).")
+    print(f"Synced {len(outputs)} generated files ({len(stale)} updated, {len(extra)} removed).")
     return 0
 
 

@@ -1,0 +1,11 @@
+--- a/internal/nlp/prose.go
++++ b/internal/nlp/prose.go
+@@ -274,7 +274,7 @@
+ 	var tokens []tag.Token
+ 	for _, sent := range segmenterFor(lang).Segment(text) {
+ 		found := words.Tokenize(sent.Text)
+-		t.TagTokens(found)
++		tagMasked(t, found)
+ 
+ 		// Tokenize reported offsets within the sentence; shift them so they
+ 		// address the text the caller passed in.

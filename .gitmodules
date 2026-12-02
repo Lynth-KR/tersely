@@ -1,0 +1,4 @@
+[submodule "vendor/vale"]
+	path = vendor/vale
+	url = https://github.com/vale-cli/vale
+	shallow = true

@@ -3,10 +3,8 @@
 #
 # The failure this rule exists for:
 #
-# tersely: off[Metaphor] the quoted example is the failure that the rule flags
-#   "Reads as the provenance for the firm grain-matched against the fund.
-#    Load bearing against the user's request for firm context."
-# tersely: on
+#   `Reads as the provenance for the firm grain-matched against the fund.
+#    Load bearing against the user's request for firm context.`
 #
 # Every word is English, but none of them say what the code does.
 # An agent reaches for analogy when it summarizes rather than explains.
@@ -36,7 +34,7 @@ tokens:
   - '\bthe\s+\w+\s+equivalent\s+of\b'
   - '\bin\s+the\s+same\s+way\s+that\b'
 
-  # Borrowed weight: abstract nouns doing a verb's job.
+  # The tokens below are abstract nouns that borrow the weight of a verb.
   # Each is legitimate in its home domain, so the exclusions matter.
   - '\bload[-\s]bearing\b(?!\s+(?:wall|walls|beam|beams|column|columns|member|members|structure|capacity))'
   - '(?<!SLSA\s)(?<!build\s)(?<!data\s)(?<!artifact\s)(?<!image\s)(?<!package\s)(?<!chain\s)(?<!file\s)(?<!Git\s)\bprovenance\b'

@@ -30,3 +30,9 @@ The artwork in assets/ and .claude-plugin/icon.png uses glyph outlines of:
   Copyright 2020 The Imbue Project Authors
   License: SIL Open Font License, Version 1.1
   The artwork holds no font file.
+
+The wheel of each platform also includes tersely-vale, a build of Vale
+(https://github.com/vale-cli/vale, MIT License) with the files in vale-patch/.
+The binary links Vale and other Go modules under the MIT, BSD and Apache 2.0
+licenses. Their license texts are in tersely/bin/tersely-vale-licenses.txt of
+the wheel.

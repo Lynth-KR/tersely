@@ -8,7 +8,7 @@
     {
       "name": "tersely",
       "source": "./",
-      "description": "Terse, unambiguous English comment audit skill, structural linter, and Vale rules."
+      "description": "Terse, unambiguous English comment audit skills, structural linter, and Vale rules."
     }
   ]
 }

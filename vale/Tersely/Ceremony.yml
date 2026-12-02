@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Throat-clearing before the actual point.
 #
-# "Note that", "Under the hood", and "At a high level" each announce that an explanation is coming.
+# `Note that`, `Under the hood`, and `At a high level` each announce that an explanation is coming.
 # Such a phrase is not the explanation itself.
 # Cut the frame and keep the sentence, which survives every time.
 extends: existence

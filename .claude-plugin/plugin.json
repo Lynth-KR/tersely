@@ -1,11 +1,11 @@
 {
   "name": "tersely",
-  "version": "0.0.3",
-  "description": "Terse, unambiguous English comment audit skill, structural linter, and Vale rules.",
+  "version": "0.0.4",
+  "description": "Terse, unambiguous English comment audit skills, structural linter, and Vale rules.",
   "author": {
     "name": "Lynth-KR"
   },
   "license": "MIT",
   "skills": "./.claude/skills",
-  "agents": ["./.claude/agents/comment-reviewer.md"]
+  "agents": ["./.claude/agents/comment-deleter.md", "./.claude/agents/comment-editor.md", "./.claude/agents/comment-manager.md", "./.claude/agents/comment-rewriter.md"]
 }

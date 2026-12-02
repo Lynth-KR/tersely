@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: MIT
+# A name of code outside backticks, as clippy's `doc_markdown` finds it.
+# A word with an underscore, a capital after a small letter, a `::` path or a call is a name of code.
+# A name takes the `::` parts and the pairs of `<>`, `()` and `{}` after it.
+# Then a pair of backticks around the match holds the whole name.
+# The exceptions are product names that have a capital after a small letter.
+# A project adds its own names to `token-ignores`.
+extends: existence
+message: "'%s' looks like a name of code: put it in backticks."
+level: suggestion
+nonword: true
+ignorecase: false
+tokens:
+  - '\b[A-Za-z]\w*_\w*[A-Za-z0-9]\b(?:::\w+|<(?:[^<>]|<[^<>]*>)*>|\([^()]*\)|\{[^{}]*\})*'
+  - '\b_+[A-Za-z0-9]\w*\b(?:::\w+|<(?:[^<>]|<[^<>]*>)*>|\([^()]*\)|\{[^{}]*\})*'
+  - '\b[a-z]+[A-Z]\w*\b(?:::\w+|<(?:[^<>]|<[^<>]*>)*>|\([^()]*\)|\{[^{}]*\})*'
+  - '\b[A-Z][a-z0-9]+[A-Z]\w*\b(?:::\w+|<(?:[^<>]|<[^<>]*>)*>|\([^()]*\)|\{[^{}]*\})*'
+  - '\b\w+(?:::\w+)+\b(?:::\w+|<(?:[^<>]|<[^<>]*>)*>|\([^()]*\)|\{[^{}]*\})*'
+  - '\b[A-Za-z_]\w*(?=\(\))(?:::\w+|<(?:[^<>]|<[^<>]*>)*>|\([^()]*\)|\{[^{}]*\})*'
+exceptions:
+  - GitHub
+  - GitLab
+  - JavaScript
+  - TypeScript
+  - CoffeeScript
+  - PowerShell
+  - WebAssembly
+  - WebGL
+  - WebGPU
+  - WebKit
+  - WebSocket
+  - WebSockets
+  - YouTube
+  - LinkedIn
+  - PostgreSQL
+  - MySQL
+  - MariaDB
+  - MongoDB
+  - SQLite
+  - NumPy
+  - SciPy
+  - PyPI
+  - PyTorch
+  - TensorFlow
+  - OpenAI
+  - OpenGL
+  - OpenMP
+  - OpenSSL
+  - OpenSSH
+  - OpenType
+  - TrueType
+  - FreeType
+  - HarfBuzz
+  - FreeBSD
+  - NetBSD
+  - OpenBSD
+  - DirectX
+  - CMake
+  - LaTeX
+  - BibTeX
+  - TeX
+  - IntelliJ
+  - JetBrains
+  - DevOps
+  - OAuth
+  - GraphQL
+  - IPv4
+  - IPv6
+  - macOS
+  - iOS
+  - iPadOS
+  - iPhone
+  - iPad
+  - tvOS
+  - watchOS
+  - visionOS
+  - eBay
+  - McDonald

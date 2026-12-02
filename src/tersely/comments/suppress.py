@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
+from dataclasses import dataclass
 
 from tersely.comments.checks import has_words
 from tersely.comments.extract import Comment
@@ -11,7 +13,7 @@ from tersely.comments.rules import SUPPRESSIBLE, Finding, make_finding
 
 DIRECTIVE_START = re.compile(r"\s*tersely:")
 DIRECTIVE_FORM = re.compile(r"\s*tersely:\s*(?P<kind>[A-Za-z-]+)\s*(?:\[(?P<rules>[^\]]*)\])?\s*(?P<reason>.*)")
-DIRECTIVE_KINDS = ("ignore", "ignore-next-line", "off", "on")
+DIRECTIVE_KINDS = ("ignore", "ignore-next-line", "ignore-file", "off", "on")
 
 
 def directive_lines(comments: dict[int, Comment]) -> list[int]:
@@ -45,13 +47,24 @@ def directive_error(text: str) -> str | None:
     return None
 
 
-def suppressions(comments: dict[int, Comment], lines: list[int]) -> tuple[dict[int, set[str]], list[Finding]]:
+@dataclass(frozen=True)
+class Directive:
+    """A valid directive and what it suppresses."""
+
+    line: int
+    kind: str
+    rules: frozenset[str]
+    # The lines that the directive covers, or None for every line of the file.
+    covers: frozenset[int] | None
+
+
+def suppressions(comments: dict[int, Comment], lines: list[int]) -> tuple[list[Directive], list[Finding]]:
     """Reads the directives on `lines`.
-    Returns the rules that each line suppresses, and a Suppression finding for each invalid directive.
+    Returns each valid directive, and a `Suppression` finding for each invalid directive.
     An invalid directive suppresses nothing."""
-    suppressed: dict[int, set[str]] = {}
+    found: list[Directive] = []
     problems: list[Finding] = []
-    open_offs: list[tuple[int, set[str]]] = []
+    open_offs: list[tuple[int, frozenset[str]]] = []
     for number in lines:
         text = comments[number].text
         error = directive_error(text)
@@ -60,23 +73,60 @@ def suppressions(comments: dict[int, Comment], lines: list[int]) -> tuple[dict[i
             continue
         form = DIRECTIVE_FORM.match(text)
         assert form is not None
-        names = {item.strip() for item in (form["rules"] or "").split(",")}
+        names = frozenset(item.strip() for item in (form["rules"] or "").split(","))
         match form["kind"]:
             case "ignore":
-                suppressed.setdefault(number, set()).update(names)
+                found.append(Directive(number, "ignore", names, frozenset({number})))
             case "ignore-next-line":
-                suppressed.setdefault(number + 1, set()).update(names)
+                found.append(Directive(number, "ignore-next-line", names, frozenset({number + 1})))
+            case "ignore-file":
+                found.append(Directive(number, "ignore-file", names, None))
             case "off":
                 open_offs.append((number, names))
             case _:
                 if not open_offs:
                     problems.append(make_finding(number, "Suppression", "tersely: on has no tersely: off before it"))
-                for start, off_names in open_offs:
-                    for covered in range(start, number + 1):
-                        suppressed.setdefault(covered, set()).update(off_names)
+                found += [
+                    Directive(start, "off", off_names, frozenset(range(start, number + 1)))
+                    for start, off_names in open_offs
+                ]
                 open_offs = []
     problems += [
         make_finding(start, "Suppression", "tersely: off has no tersely: on before the end of the file")
         for start, _ in open_offs
     ]
-    return suppressed, problems
+    return found, problems
+
+
+def settle(
+    found: list[Finding],
+    directives: list[Directive],
+    problems: list[Finding],
+    enabled: Callable[[str], bool],
+    use_directives: bool = True,
+) -> list[Finding]:
+    """Returns the findings of the rules that are on, less the ones that a directive suppresses.
+    It adds the `Suppression` findings.
+    It also adds an `UnusedSuppression` finding for each rule of a directive that suppresses nothing.
+    If `use_directives` is false, the directives suppress nothing and Tersely does not judge them."""
+    found = [f for f in found if enabled(f.rule)]
+    if not use_directives:
+        return found
+    used: set[tuple[int, str]] = set()
+    kept = []
+    for finding in found:
+        covering = [d for d in directives if finding.rule in d.rules and (d.covers is None or finding.line in d.covers)]
+        used.update((d.line, finding.rule) for d in covering)
+        if not covering:
+            kept.append(finding)
+    for directive in directives:
+        for rule in sorted(directive.rules):
+            if (directive.line, rule) in used:
+                continue
+            if enabled(rule):
+                message = f"tersely: {directive.kind} names {rule}, which has no finding here: remove it"
+            else:
+                message = f"tersely: {directive.kind} names {rule}, which the configuration disables: remove it"
+            kept.append(make_finding(directive.line, "UnusedSuppression", message))
+    kept = [f for f in kept if enabled(f.rule)]
+    return kept + problems

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """The command line of Tersely.
-It checks comments and Markdown, lists the rules, checks a commit message, syncs Vale and initializes a project."""
+It checks comments and Markdown, lists the rules, checks a commit message and initializes a project."""
 
 from __future__ import annotations
 
@@ -14,11 +14,8 @@ import re
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import tomllib
-import urllib.request
-import zipfile
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
@@ -26,32 +23,16 @@ from tersely import config
 from tersely.paths import data_root
 
 VALE_VERSION = "3.29.0"
-VALE_SHA256 = {
-    "vale_3.29.0_Linux_64-bit.tar.gz": "00356ae1bacd1160aa415664f3ed0d34ce9ef5319c61d31123a97366ea1a2f64",
-    "vale_3.29.0_Linux_arm64.tar.gz": "ffff63b3aaf97ca3c7e0a0c5226a8ddf7c21f21f1695e40461b0037d2189ba74",
-    "vale_3.29.0_macOS_64-bit.tar.gz": "5c983d634074ea0a7a9b40e6450dff1035f2b406a3f79b130ec4cddd8ff14675",
-    "vale_3.29.0_macOS_arm64.tar.gz": "62b0eb911aa9255ad4520afa5284d0b8a27f11eea5ffe40390a1eaaca9baab73",
-    "vale_3.29.0_Windows_64-bit.zip": "5977efcb833248b69c870759c74d368cdaf8845103ac59b986cad1467affc1a0",
-    "vale_3.29.0_Windows_arm64.zip": "139641ed5ef31b6a4b05b93570aa1be4246e64816c55fe20724abd07821d2c7c",
-}
-PLATFORMS = ("claude", "codex", "antigravity")
-DEFAULT_REVIEWER_MODELS = {
-    "claude": "haiku",
-    "codex": "gpt-6-luna",
-    "antigravity": "inherit",
-}
-DEFAULT_REASONING_EFFORT = {
-    "codex": "low",
-}
-STOP_HOOK_ARGS = "check --diff --hook claude"
-# The Stop hook that Tersely 0.0.1 wrote, so that `init` replaces it.
-OLD_STOP_HOOK_ARGS = "lint comments --hook claude"
+# Tersely 0.0.3 and earlier had this one skill, which `tersely-review` and `tersely-audit` replace.
+OLD_SKILL = "tersely"
+# Tersely 0.0.3 and earlier had this read-only reviewer, which the editor `comment-editor` replaces.
+OLD_AGENT = "comment-reviewer"
 
 
 def pkg_version() -> str:
     """Return the version of Tersely.
     If Tersely is not installed, read `[project] version` from the `pyproject.toml` of the source.
-    Raise RuntimeError if neither gives a version."""
+    Raise `RuntimeError` if neither gives a version."""
     try:
         return version("tersely")
     except PackageNotFoundError:
@@ -71,85 +52,26 @@ def vale_cache_dir() -> Path:
     return base / "tersely" / "vale" / VALE_VERSION
 
 
-def cached_vale_bin() -> Path:
-    exe = "vale.exe" if platform.system() == "Windows" else "vale"
-    return vale_cache_dir() / exe
+# This variable names the binary of `tersely-vale`, and then Tersely looks nowhere else.
+VALE_BIN_ENV = "TERSELY_VALE"
 
 
 def find_vale() -> str | None:
-    on_path = shutil.which("vale")
-    if on_path:
-        return on_path
-    cached = cached_vale_bin()
-    if cached.is_file():
-        return str(cached)
+    """Returns the binary of `tersely-vale`, the Vale that Tersely reads prose with, or None.
+    The first is the binary that `TERSELY_VALE` names, and the second is the binary in the wheel of Tersely.
+    The last is the binary that `scripts/build-vale.py` built in a checkout of Tersely."""
+    named = os.environ.get(VALE_BIN_ENV)
+    if named is not None:
+        return named if Path(named).is_file() else None
+    exe = "tersely-vale.exe" if platform.system() == "Windows" else "tersely-vale"
+    for found in (Path(__file__).resolve().parent / "bin" / exe, data_root() / "build" / exe):
+        if found.is_file():
+            return str(found)
     return None
 
 
-def vale_platform_asset() -> tuple[str, str]:
-    sys_name = platform.system()
-    machine = platform.machine().lower()
-    if machine in ("x86_64", "amd64"):
-        arch = "64-bit"
-    elif machine in ("arm64", "aarch64"):
-        arch = "arm64"
-    else:
-        raise RuntimeError(f"unsupported architecture for Vale download: {sys_name} {machine}")
-    if sys_name == "Linux":
-        return f"vale_{VALE_VERSION}_Linux_{arch}.tar.gz", "tar.gz"
-    if sys_name == "Darwin":
-        return f"vale_{VALE_VERSION}_macOS_{arch}.tar.gz", "tar.gz"
-    if sys_name == "Windows":
-        return f"vale_{VALE_VERSION}_Windows_{arch}.zip", "zip"
-    raise RuntimeError(f"unsupported platform for Vale download: {sys_name} {machine}")
-
-
-def install_vale(force: bool = False) -> Path:
-    dest = cached_vale_bin()
-    if dest.is_file() and not force:
-        return dest
-    asset, kind = vale_platform_asset()
-    expected_sha = VALE_SHA256[asset]
-    url = f"https://github.com/errata-ai/vale/releases/download/v{VALE_VERSION}/{asset}"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    # Stage next to dest, so the final replace stays on one filesystem and is atomic.
-    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
-        tmp_dir = Path(tmp)
-        archive = tmp_dir / asset
-        with urllib.request.urlopen(url, timeout=30) as resp:
-            data = resp.read()
-        actual_sha = hashlib.sha256(data).hexdigest()
-        if actual_sha != expected_sha:
-            raise RuntimeError(f"SHA-256 mismatch for {asset}: expected {expected_sha}, got {actual_sha}")
-        archive.write_bytes(data)
-        exe_name = "vale.exe" if kind == "zip" else "vale"
-        if kind == "tar.gz":
-            with tarfile.open(archive, "r:gz") as tf:
-                if sys.version_info >= (3, 12):
-                    tf.extract(exe_name, path=tmp_dir, filter="data")
-                else:
-                    tf.extract(exe_name, path=tmp_dir)
-        else:
-            with zipfile.ZipFile(archive) as zf:
-                zf.extract(exe_name, path=tmp_dir)
-        staged = tmp_dir / exe_name
-        if platform.system() != "Windows":
-            staged.chmod(0o755)
-        staged.replace(dest)
-    return dest
-
-
-def vale_ini_text(styles_path: str, min_alert_level: str, packages: str | None = None) -> str:
-    """Returns a `.vale.ini` that checks the documents with the Tersely rules.
-    Tersely reads the comments of code files itself, so the file has no section for them."""
-    pkg_line = f"Packages = {packages}\n" if packages else ""
-    return (
-        f"StylesPath = {styles_path}\nMinAlertLevel = {min_alert_level}\n{pkg_line}\n[*.md]\nBasedOnStyles = Tersely\n"
-    )
-
-
 def prepare_vale_styles(vale_bin: str) -> Path:
-    """Returns a StylesPath that holds the Tersely rules."""
+    """Returns a `StylesPath` that holds the Tersely rules."""
     styles = vale_cache_dir() / "styles"
     styles.mkdir(parents=True, exist_ok=True)
     install_rules(data_root() / "vale" / "Tersely", styles / "Tersely")
@@ -187,182 +109,38 @@ def install_rules(source: Path, rules: Path) -> None:
     shutil.rmtree(retired, ignore_errors=True)
 
 
-def render_skill(template: str, platform_name: str, model: str) -> str:
-    if platform_name == "claude":
-        step = (
-            f"   - Start the `comment-reviewer` subagent with `model: {model}` and the template below.\n"
-            "     If you installed Tersely as a plugin, start `tersely:comment-reviewer` instead.\n"
-            "     Its cost is small, so it needs no separate approval."
-        )
-    else:
-        step = (
-            "   - If a `comment-reviewer` subagent is available, start it with the template below.\n"
-            "     Otherwise, read the rule files again and do a second full pass over the batch."
-        )
-    return template.replace("{{REVIEWER_STEP}}", step)
+INCLUDE = re.compile(r"^\{\{include:([\w-]+)\}\}\n", re.MULTILINE)
 
 
-def skill_dest(platform_name: str, skill_name: str) -> Path:
-    """Return the path of a skill under the project root.
-    Codex and Antigravity read the same file, so they share one path."""
-    folder = ".claude" if platform_name == "claude" else ".agents"
-    return Path(folder) / "skills" / skill_name / "SKILL.md"
+def expand_includes(template: str, shared: Path) -> str:
+    """Returns the template with each `{{include:NAME}}` line replaced by the text of `NAME.md` in the folder `shared`.
+    An included text can include another text."""
+    for _ in range(10):
+        expanded = INCLUDE.sub(lambda m: (shared / f"{m.group(1)}.md").read_text(encoding="utf-8"), template)
+        if expanded == template:
+            return expanded
+        template = expanded
+    raise ValueError("the includes of a template nest more than 10 times")
 
 
-def agent_dest(platform_name: str, agent_name: str) -> Path:
-    """Return the path of a subagent file under the project root."""
-    if platform_name == "codex":
-        return Path(".codex") / "agents" / f"{agent_name}.toml"
-    folder = ".claude" if platform_name == "claude" else ".agents"
-    return Path(folder) / "agents" / f"{agent_name}.md"
+def skill_sources(ai: Path) -> list[Path]:
+    """Returns the `SKILL.md` of each skill under the folder `ai`."""
+    return sorted((ai / "skills").glob("*/SKILL.md"))
 
 
-def toml_basic_string(text: str) -> str:
-    """Return `text` as a TOML basic string on one line."""
-    out: list[str] = []
-    for ch in text:
-        if ch in '"\\':
-            out.append("\\" + ch)
-        elif ord(ch) < 0x20 or ord(ch) == 0x7F:
-            out.append({"\n": "\\n", "\t": "\\t", "\r": "\\r"}.get(ch, f"\\u{ord(ch):04x}"))
-        else:
-            out.append(ch)
-    return '"' + "".join(out) + '"'
+def agent_sources(ai: Path) -> list[Path]:
+    """Returns the file of each agent under the folder `ai`."""
+    return sorted((ai / "agents").glob("*.md"))
 
 
-def toml_multiline_string(text: str) -> str:
-    """Return `text` as a TOML multi-line basic string that starts on its own line."""
-    out: list[str] = []
-    for ch in text:
-        if ch == "\\":
-            out.append("\\\\")
-        elif ch == "\n" or ch == "\t":
-            out.append(ch)
-        elif ord(ch) < 0x20 or ord(ch) == 0x7F:
-            out.append("\\r" if ch == "\r" else f"\\u{ord(ch):04x}")
-        else:
-            out.append(ch)
-    body = "".join(out).replace('"""', '""\\"')
-    if body.endswith('"'):
-        body = body[:-1] + '\\"'
-    return '"""\n' + body + '"""'
+def skill_dest(skill_name: str) -> Path:
+    """Returns the path of a skill under the project root."""
+    return Path(".claude") / "skills" / skill_name / "SKILL.md"
 
 
-def split_agent_template(template: str) -> tuple[dict[str, str], str]:
-    """Split the template of an agent into the keys of its frontmatter and its body."""
-    parts = template.split("---\n", 2)
-    if len(parts) != 3 or parts[0] != "":
-        raise ValueError("the agent template has no frontmatter")
-    keys: dict[str, str] = {}
-    for line in parts[1].splitlines():
-        key, _, value = line.partition(":")
-        keys[key.strip()] = value.strip()
-    return keys, parts[2].lstrip("\n")
-
-
-def render_agent(template: str, platform_name: str, model: str, effort: str | None = None) -> str:
-    """Render the reviewer agent for a platform.
-    Claude and Antigravity get Markdown with the model set.
-    The Antigravity copy has no `tools` key, because its format is not documented.
-    Codex gets a TOML file with the body as `developer_instructions`.
-    A Codex file cannot make the agent read-only, so the body must forbid edits."""
-    if platform_name == "codex":
-        keys, body = split_agent_template(template)
-        effort = effort or DEFAULT_REASONING_EFFORT["codex"]
-        return (
-            f"name = {toml_basic_string(keys['name'])}\n"
-            f"description = {toml_basic_string(keys['description'])}\n"
-            f"model = {toml_basic_string(model)}\n"
-            f"model_reasoning_effort = {toml_basic_string(effort)}\n"
-            f"developer_instructions = {toml_multiline_string(body)}\n"
-        )
-    lines: list[str] = []
-    for line in template.splitlines(keepends=True):
-        if line.startswith("model:"):
-            lines.append(f"model: {model}\n")
-        elif not (line.startswith("tools:") and platform_name == "antigravity"):
-            lines.append(line)
-    return "".join(lines)
-
-
-def stop_hook_command(tersely_version: str) -> str:
-    return f"uvx tersely@{tersely_version} {STOP_HOOK_ARGS}"
-
-
-def stop_hook_entry(tersely_version: str) -> dict[str, object]:
-    return {"hooks": [{"type": "command", "command": stop_hook_command(tersely_version)}]}
-
-
-def is_tersely_hook(command: object) -> bool:
-    return (
-        isinstance(command, str)
-        and command.startswith("uvx tersely@")
-        and command.endswith((STOP_HOOK_ARGS, OLD_STOP_HOOK_ARGS))
-    )
-
-
-def detect_indent(text: str) -> str | int:
-    """Return the indent of the first indented line, or 2 if no line is indented."""
-    match = re.search(r"^([ \t]+)\S", text, re.MULTILINE)
-    return match.group(1) if match else 2
-
-
-def merge_stop_hook(settings_path: Path, tersely_version: str) -> str:
-    """Add the Stop hook to a settings file and keep every other key and hook.
-    A hook of Tersely with another version gets the new command in place.
-    The file never holds two hooks of Tersely.
-    Raise ValueError if the file holds bad settings."""
-    command = stop_hook_command(tersely_version)
-    settings: object = {}
-    indent: str | int = 2
-    created = not settings_path.is_file()
-    if not created:
-        text = settings_path.read_text(encoding="utf-8")
-        indent = detect_indent(text)
-        try:
-            settings = json.loads(text)
-        except json.JSONDecodeError as err:
-            raise ValueError(f"{settings_path} is not valid JSON ({err}); it is not changed") from err
-    if not isinstance(settings, dict):
-        raise ValueError(f"{settings_path} does not hold a JSON object; it is not changed")
-    hooks = settings.setdefault("hooks", {})
-    if not isinstance(hooks, dict):
-        raise ValueError(f'"hooks" of {settings_path} is not an object; it is not changed')
-    stops = hooks.setdefault("Stop", [])
-    if not isinstance(stops, list):
-        raise ValueError(f'"hooks.Stop" of {settings_path} is not a list; it is not changed')
-    changed = False
-    found = False
-    kept: list[object] = []
-    for group in stops:
-        inner = group.get("hooks") if isinstance(group, dict) else None
-        if not isinstance(inner, list):
-            kept.append(group)
-            continue
-        entries: list[object] = []
-        for hook in inner:
-            if not isinstance(hook, dict) or not is_tersely_hook(hook.get("command")):
-                entries.append(hook)
-            elif not found:
-                found = True
-                if hook["command"] != command:
-                    hook["command"] = command
-                    changed = True
-                entries.append(hook)
-            else:
-                changed = True
-        if entries or not inner:
-            group["hooks"] = entries
-            kept.append(group)
-    if not found:
-        kept.append(stop_hook_entry(tersely_version))
-    elif not changed:
-        return "skipped (hook exists)"
-    status = "updated" if found else "merged"
-    stops[:] = kept
-    settings_path.parent.mkdir(parents=True, exist_ok=True)
-    settings_path.write_text(json.dumps(settings, indent=indent, ensure_ascii=False) + "\n", encoding="utf-8")
-    return "created" if created else status
+def agent_dest(agent_name: str) -> Path:
+    """Returns the path of an agent file under the project root."""
+    return Path(".claude") / "agents" / f"{agent_name}.md"
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -371,33 +149,73 @@ def cmd_check(args: argparse.Namespace) -> int:
     return check.main(args)
 
 
+def vale_cases() -> dict[str, dict[str, list[str]]]:
+    """Returns the examples of each Vale rule: the sentences that it reports, and the ones that it does not."""
+    root = data_root()
+    path = root / "cases.json" if (root / "cases.json").is_file() else root / "tests" / "cases.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def rule_text(rule: str, shown: str, default: str) -> str:
+    """Returns the explanation of one rule: its kind, severity, description, examples and remedy."""
+    from tersely.comments.docs import RULE_DOCS
+    from tersely.comments.rules import RULES, TERMS, VALE_ALIASES, VALE_RULES
+    from tersely.fix import LAYOUT_RULES
+
+    kind = "structural" if rule in RULES else "Vale"
+    note = "" if shown == default else f", default {default}"
+    lines = [f"{rule} ({kind}, {shown}{note})", {**RULES, **VALE_RULES}[rule]]
+    if rule in LAYOUT_RULES:
+        lines.append("Fix: safe, with `tersely check --fix`.")
+    elif rule == TERMS:
+        lines.append("Fix: unsafe, with `tersely check --fix --unsafe-fixes`.")
+    if rule in RULE_DOCS:
+        doc = RULE_DOCS[rule]
+        lines += ["", "Not this:", *("    " + line for line in doc.bad.splitlines())]
+        lines += ["This:", *("    " + line for line in doc.good.splitlines()), "", doc.remedy]
+        return "\n".join(lines) + "\n"
+    files = [rule, *(alias for alias, target in VALE_ALIASES.items() if target == rule)]
+    for name in files:
+        path = data_root() / "vale" / "Tersely" / f"{name}.yml"
+        if path.is_file():
+            notes = [line[2:] for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("# ")]
+            lines += [note for note in notes if not note.startswith("SPDX-")]
+    cases = vale_cases()
+    bad = [text for name in files for text in cases.get(name, {}).get("positive", [])]
+    good = [text for name in files for text in cases.get(name, {}).get("negative", [])]
+    if bad:
+        lines += ["", "Not this:", *("    " + text for text in bad)]
+    if good:
+        lines += ["This:", *("    " + text for text in good)]
+    return "\n".join(lines) + "\n"
+
+
 def cmd_rules(args: argparse.Namespace) -> int:
-    """Prints each rule with the severity that the configuration of the project gives, and its description."""
+    """Prints each rule with the severity that the configuration of the project gives, and its description.
+    With rule IDs, it prints the explanation of each of these rules."""
     from tersely.comments.rules import RULES, VALE_RULES, default_severity
 
     try:
-        severity = repository_config().severity
+        severity = config.settings(config.project_root(), args.config, args.isolated).severity
     except ValueError as err:
         print(f"error: {err}", file=sys.stderr)
         return 2
-    for rule, description in sorted({**RULES, **VALE_RULES}.items()):
+    known = {**RULES, **VALE_RULES}
+    unknown = [rule for rule in args.rules if rule not in known]
+    if unknown:
+        print(f"error: {', '.join(unknown)}: not a rule ID: see `tersely rules`", file=sys.stderr)
+        return 2
+    if args.rules:
+        texts = [
+            rule_text(rule, severity.get(rule, default_severity(rule)), default_severity(rule)) for rule in args.rules
+        ]
+        sys.stdout.write("\n".join(texts))
+        return 0
+    for rule, description in sorted(known.items()):
         default = default_severity(rule)
         shown = severity.get(rule, default)
         note = "" if shown == default else f" (default {default})"
         print(f"{rule}: {shown}{note}: {description}")
-    return 0
-
-
-def cmd_vale_sync(args: argparse.Namespace) -> int:
-    vale_bin = find_vale()
-    if not vale_bin or args.force:
-        vale_bin = str(install_vale(force=args.force))
-        print(f"vale: installed at {vale_bin}")
-    else:
-        print(f"vale: using {vale_bin}")
-    prepare_vale_styles(vale_bin)
-    if Path(".vale.ini").is_file():
-        return subprocess.run([vale_bin, "sync"], check=False).returncode
     return 0
 
 
@@ -410,48 +228,19 @@ def write_if_missing(dest: Path, content: str, force: bool) -> str:
 
 
 def cmd_init(args: argparse.Namespace) -> int:
-    if args.agent == "all" and args.reviewer_model:
-        print("error: --reviewer-model needs one platform; run `init` once per --agent", file=sys.stderr)
-        return 1
     root = Path(args.dir).resolve()
-    src_data = data_root()
-    platforms = list(PLATFORMS) if args.agent == "all" else [args.agent]
+    ai = data_root() / "ai"
+    files = {skill_dest(path.parent.name): path for path in skill_sources(ai)}
+    files.update({agent_dest(path.stem): path for path in agent_sources(ai)})
+    for rel, source in files.items():
+        content = expand_includes(source.read_text(encoding="utf-8"), ai / "shared")
+        print(f"{rel}: {write_if_missing(root / rel, content, args.force)}")
+    if (root / skill_dest(OLD_SKILL).parent).is_dir():
+        print(f"note: {skill_dest(OLD_SKILL).parent} holds the skill of Tersely 0.0.3 or earlier: delete it")
+    if (root / agent_dest(OLD_AGENT)).is_file():
+        print(f"note: {agent_dest(OLD_AGENT)} is the reviewer of Tersely 0.0.3 or earlier: delete it")
 
-    exit_code = 0
-    if "claude" in platforms and not args.no_hook:
-        settings = root / ".claude" / "settings.json"
-        try:
-            status = merge_stop_hook(settings, pkg_version())
-        except (ValueError, RuntimeError) as err:
-            print(f"error: {err}", file=sys.stderr)
-            exit_code = 1
-        else:
-            print(f"{settings.relative_to(root)}: {status}")
-
-    skill_tpl = (src_data / "ai" / "skills" / "tersely" / "SKILL.md").read_text(encoding="utf-8")
-    agent_tpl = (src_data / "ai" / "agents" / "comment-reviewer.md").read_text(encoding="utf-8")
-    written: set[Path] = set()
-    for p_name in platforms:
-        model = args.reviewer_model or DEFAULT_REVIEWER_MODELS[p_name]
-        files = {
-            skill_dest(p_name, "tersely"): render_skill(skill_tpl, p_name, model),
-            agent_dest(p_name, "comment-reviewer"): render_agent(agent_tpl, p_name, model),
-        }
-        for rel, content in files.items():
-            if rel in written:
-                continue
-            written.add(rel)
-            print(f"{rel}: {write_if_missing(root / rel, content, args.force)}")
-
-    if not args.no_vale_ini:
-        vale_ini = root / ".vale.ini"
-        ini_content = vale_ini_text(
-            "styles",
-            "warning",
-            "https://github.com/Lynth-KR/tersely/releases/latest/download/Tersely.zip",
-        )
-        print(f".vale.ini: {write_if_missing(vale_ini, ini_content, args.force)}")
-    return exit_code
+    return 0
 
 
 def git_trailers(lines: list[str]) -> set[str]:
@@ -479,7 +268,7 @@ DEFAULT_TRAILER_KEYS = frozenset(
 
 
 def is_known_trailer_key(key: str, extra: frozenset[str]) -> bool:
-    """A key is known if it ends in `-by`, is in the default list, or is in the configured keys.
+    """Tersely knows a key if it ends in `-by`, or if the default list or the configured keys hold it.
     The comparison ignores case, and `extra` holds lower case keys."""
     lowered = key.strip().lower()
     return lowered.endswith("-by") or lowered in DEFAULT_TRAILER_KEYS or lowered in extra
@@ -487,7 +276,7 @@ def is_known_trailer_key(key: str, extra: frozenset[str]) -> bool:
 
 def strip_trailers(lines: list[str], extra: frozenset[str] = frozenset()) -> list[str]:
     """Removes the trailers from the last paragraph of the message.
-    A line is a trailer if git reports it as one and its key is known.
+    A line is a trailer if git reports it as one and Tersely knows its key.
     A continuation line stays with its trailer."""
     if "" not in lines:
         return lines
@@ -545,43 +334,44 @@ def clean_commit_message(raw: str, extra_trailers: frozenset[str] = frozenset())
 
 def repository_config() -> config.Config:
     """Returns the configuration of the project (`config.project_root`).
-    Raise ValueError if the configuration is invalid."""
+    Raise `ValueError` if the configuration is invalid."""
     return config.load_config(config.project_root())
 
 
 def cmd_check_msg(args: argparse.Namespace) -> int:
-    from tersely.check import UsageError, vale_of
-    from tersely.comments.prose import Prose, vale_findings
-    from tersely.comments.rules import rank, with_severity
-    from tersely.output import render
+    from tersely.check import UsageError, report, vale_of
+    from tersely.comments.checks import long_sentences, word_findings
+    from tersely.comments.prose import read_prose
+    from tersely.comments.rules import with_severity
+    from tersely.document import markdown_segment
 
     try:
-        settings = repository_config()
-        vale = vale_of(required=True)
+        settings = config.settings(config.project_root(), args.config, args.isolated)
+        vale = vale_of()
     except (ValueError, UsageError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 2
-    assert vale is not None
     extra_trailers = frozenset(key.strip().lower() for key in settings.trailers)
     lines, subject, prefix = message_lines(Path(args.file).read_text(encoding="utf-8"), extra_trailers)
     if not any(line.strip() for line in lines):
         return 0
+    # A commit message is prose, so it gets the rules of words and the length of a sentence.
+    # Its subject has no stop, so the other rules of sentences do not apply.
     try:
-        alerts = vale_findings(*vale, {args.file: Prose(lines, [0] * len(lines))}, structural_off=False)
+        views, alerts = read_prose(vale, {args.file: [markdown_segment(lines)]}, settings.terms)
     except RuntimeError as err:
         print(f"error: {err}", file=sys.stderr)
         return 2
+    own = word_findings(views[args.file].units) + long_sentences(views[args.file].units)
     found = [
         (
             args.file,
             with_severity(f._replace(column=f.column + prefix) if f.line == subject + 1 else f, settings.severity),
         )
-        for f in alerts.get(args.file, [])
-        if f.rule not in settings.ignore
+        for f in alerts.get(args.file, []) + own
+        if settings.rule_enabled(args.file, f.rule)
     ]
-    floor = rank(args.min_severity or settings.min_severity)
-    sys.stdout.write(render([(path, f) for path, f in found if rank(f.severity) >= floor], args.format))
-    return 1 if any(f.severity == "error" for _, f in found) else 0
+    return report(found, args, settings)
 
 
 def add_output_args(p: argparse.ArgumentParser) -> None:
@@ -594,6 +384,20 @@ def add_output_args(p: argparse.ArgumentParser) -> None:
         help="Show findings of this severity and above (default: min-severity of the configuration, or warning).",
     )
     p.add_argument("--format", choices=FORMATS, default="text", help="The output format (default: text).")
+    p.add_argument("--statistics", action="store_true", help="Show the number of findings of each rule.")
+    p.add_argument("--output-file", metavar="PATH", help="Write the output to PATH in place of standard output.")
+    p.add_argument(
+        "--max-warnings",
+        type=int,
+        metavar="N",
+        help="Exit 1 if more than N warnings remain, as an error does.",
+    )
+    p.add_argument("--exit-zero", action="store_true", help="Exit 0 even if findings remain.")
+
+
+def add_settings_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--config", metavar="PATH", help="Read the settings from PATH in place of the configuration.")
+    p.add_argument("--isolated", action="store_true", help="Read no configuration, and use the default settings.")
 
 
 def main() -> int:
@@ -609,38 +413,96 @@ def main() -> int:
     p_check.add_argument(
         "paths", nargs="*", help="Files or folders to check, or - for standard input (default: the current folder)."
     )
-    p_check.add_argument("--diff", action="store_true", help="Check only the lines that the working tree changes.")
-    p_check.add_argument("--base", metavar="REV", help="Check only the lines changed since the merge base with REV.")
     p_check.add_argument(
         "--exclude", action="append", default=[], metavar="GLOB", help="Skip the files that GLOB names."
     )
-    p_check.add_argument("--no-vale", action="store_true", help="Run the structural checks only, not Vale.")
     p_check.add_argument(
         "--stdin-filename", metavar="PATH", help="With the path -, check standard input as the file PATH."
     )
     p_check.add_argument(
-        "--hook", nargs="?", const="claude", choices=["claude", "generic"], help="Report the errors to an agent hook."
+        "--select",
+        action="append",
+        default=[],
+        metavar="RULES",
+        help="Check only these rules, separated by commas, in place of select of the configuration.",
+    )
+    p_check.add_argument(
+        "--ignore",
+        action="append",
+        default=[],
+        metavar="RULES",
+        help="Do not check these rules, separated by commas, beside ignore of the configuration.",
+    )
+    p_check.add_argument(
+        "--no-warn-ignored",
+        action="store_true",
+        help="Print no note for a named file that the check skips, nor for no file to check.",
+    )
+    p_check.add_argument(
+        "--ignore-directives",
+        action="store_true",
+        help="Let no Tersely directive suppress a finding, and do not judge the directives.",
+    )
+    p_check.add_argument(
+        "--fix",
+        action="store_true",
+        help="Fix the findings that a safe fix covers, such as the line breaks of comments.",
+    )
+    p_check.add_argument(
+        "--unsafe-fixes",
+        action="store_true",
+        help="With --fix or --fix-dry-run, also apply the fixes that change words, such as the terms of the project.",
+    )
+    p_check.add_argument(
+        "--fix-dry-run", action="store_true", help="Show the changes of the fixes as a diff, and change no file."
+    )
+    p_check.add_argument(
+        "--suppress-all", action="store_true", help="Record every error of the checked files in the suppressions file."
+    )
+    p_check.add_argument(
+        "--suppress-rule",
+        action="append",
+        default=[],
+        metavar="RULES",
+        help="Record the errors of these rules, separated by commas, in the suppressions file.",
+    )
+    p_check.add_argument(
+        "--prune-suppressions",
+        action="store_true",
+        help="Lower each count of the suppressions file to the errors that remain.",
+    )
+    p_check.add_argument(
+        "--suppressions-location",
+        metavar="PATH",
+        help="The suppressions file (default: tersely-suppressions.json at the root of the repository).",
+    )
+    p_check.add_argument(
+        "--pass-on-unpruned-suppressions",
+        action="store_true",
+        help="Do not stop when the suppressions file records more errors than remain.",
+    )
+    p_check.add_argument(
+        "--comments-only",
+        action="store_true",
+        help="Check that the working tree differs from HEAD only in comments, and check no rule.",
+    )
+    p_check.add_argument(
+        "--show-settings", action="store_true", help="Show the settings that the check uses, and check nothing."
+    )
+    p_check.add_argument(
+        "--show-files", action="store_true", help="Show the files that the check reads, and check nothing."
     )
     add_output_args(p_check)
+    add_settings_args(p_check)
     p_check.set_defaults(func=cmd_check)
 
-    p_rules = sub.add_parser("rules", help="List each rule with its severity and description.")
+    p_rules = sub.add_parser("rules", help="List each rule with its severity and description, or explain rules.")
+    p_rules.add_argument("rules", nargs="*", metavar="RULE", help="Explain these rules, with examples.")
+    add_settings_args(p_rules)
     p_rules.set_defaults(func=cmd_rules)
 
-    p_vale = sub.add_parser("vale", help="Manage Vale binary and packages.")
-    vale_sub = p_vale.add_subparsers(dest="vale_action", required=True)
-    p_vs = vale_sub.add_parser("sync", help="Install Vale into cache if needed and run `vale sync`.")
-    p_vs.add_argument("--force", action="store_true", help="Re-download Vale binary even if cached.")
-    p_vs.set_defaults(func=cmd_vale_sync)
-
-    p_init = sub.add_parser(
-        "init", help="Install tersely skills, agents, the Claude Code Stop hook and .vale.ini into a project."
-    )
-    p_init.add_argument("--agent", default="claude", choices=[*PLATFORMS, "all"])
-    p_init.add_argument("--reviewer-model", help="Override the reviewer subagent model. Not allowed with --agent all.")
+    p_init = sub.add_parser("init", help="Install the tersely skills and agents into a project.")
     p_init.add_argument("--dir", default=".", help="Target project directory.")
-    p_init.add_argument("--no-vale-ini", action="store_true", help="Do not create .vale.ini.")
-    p_init.add_argument("--no-hook", action="store_true", help="Do not add the Stop hook to .claude/settings.json.")
     p_init.add_argument("--force", action="store_true", help="Overwrite existing files.")
     p_init.set_defaults(func=cmd_init)
 
@@ -649,6 +511,7 @@ def main() -> int:
     )
     p_msg.add_argument("file", help="Path to the commit message file (e.g., .git/COMMIT_EDITMSG).")
     add_output_args(p_msg)
+    add_settings_args(p_msg)
     p_msg.set_defaults(func=cmd_check_msg)
 
     args = parser.parse_args()

@@ -16,6 +16,15 @@ def data_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def kind_path(path: str, extensions: dict[str, str] | None) -> str:
+    """Returns the path that sets the kind of a file: the path with its extension mapped by `extensions`.
+    `extensions` maps an extension, without its dot, to an extension that Tersely reads, such as `inc` to `cpp`."""
+    stem, dot, suffix = path.rpartition(".")
+    if dot and extensions and suffix in extensions and "/" not in suffix:
+        return f"{stem}.{extensions[suffix]}"
+    return path
+
+
 def matches(path: str, patterns: list[str]) -> bool:
     return any(fnmatchcase(path, pat) for pat in patterns)
 

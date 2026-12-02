@@ -1,11 +1,7 @@
 name: tersely
-description: Run tersely structural comment checks and Vale rules.
+description: Run tersely structural comment checks and Vale rules. Use the action at a release tag.
 
 inputs:
-  vale-version:
-    description: Vale version to install if vale is not already on PATH.
-    required: false
-    default: "3.29.0"
   min-severity:
     description: The lowest severity that the check shows (suggestion, warning, error). Only an error fails the check.
     required: false
@@ -14,10 +10,6 @@ inputs:
     description: Space-separated paths to check (defaults to repository).
     required: false
     default: ""
-  no-vale:
-    description: Skip Vale and run only the structural comment checks.
-    required: false
-    default: "false"
 
 runs:
   using: composite
@@ -27,50 +19,18 @@ runs:
       with:
         python-version: "3.11"
 
-    - name: Install Vale
-      if: inputs.no-vale != 'true'
-      shell: bash
-      env:
-        VALE_VER: ${{ inputs.vale-version }}
-      run: |
-        if ! command -v vale >/dev/null 2>&1; then
-          OS="$(uname -s)"
-          ARCH="$(uname -m)"
-          case "${OS}-${ARCH}" in
-            Linux-x86_64)  PLATFORM="Linux_64-bit" ;;
-            Linux-aarch64) PLATFORM="Linux_arm64" ;;
-            Darwin-x86_64) PLATFORM="macOS_64-bit" ;;
-            Darwin-arm64)  PLATFORM="macOS_arm64" ;;
-            *) echo "Unsupported platform: ${OS}-${ARCH}" >&2; exit 1 ;;
-          esac
-          ASSET="vale_${VALE_VER}_${PLATFORM}.tar.gz"
-          BASE_URL="https://github.com/errata-ai/vale/releases/download/v${VALE_VER}"
-          curl -fsSL "${BASE_URL}/${ASSET}" -o "/tmp/${ASSET}"
-          curl -fsSL "${BASE_URL}/vale_${VALE_VER}_checksums.txt" -o /tmp/vale_checksums.txt
-          grep " ${ASSET}\$" /tmp/vale_checksums.txt | (cd /tmp && sha256sum -c -)
-          mkdir -p /tmp/tersely-bin
-          tar -xzf "/tmp/${ASSET}" -C /tmp/tersely-bin vale
-          rm -f "/tmp/${ASSET}" /tmp/vale_checksums.txt
-          echo "/tmp/tersely-bin" >> "$GITHUB_PATH"
-        fi
-
     - name: Run tersely
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
         MIN_SEVERITY: ${{ inputs.min-severity }}
-        NO_VALE: ${{ inputs.no-vale }}
         INPUT_PATHS: ${{ inputs.paths }}
       run: |
+        # The wheel of each platform holds tersely-vale, so the action installs the release of its own version.
+        VERSION=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["project"]["version"])' "$ACTION_PATH/pyproject.toml")
         python3 -m venv /tmp/tersely-venv
-        /tmp/tersely-venv/bin/pip install --quiet --no-cache-dir "$ACTION_PATH"
-        if [ "$NO_VALE" != "true" ]; then
-          /tmp/tersely-venv/bin/tersely vale sync
-        fi
+        /tmp/tersely-venv/bin/pip install --quiet --no-cache-dir "tersely==$VERSION"
         ARGS=(check --format github --min-severity "$MIN_SEVERITY")
-        if [ "$NO_VALE" = "true" ]; then
-          ARGS+=(--no-vale)
-        fi
         if [ -n "$INPUT_PATHS" ]; then
           read -r -a PATH_LIST <<< "$INPUT_PATHS"
           ARGS+=("${PATH_LIST[@]}")
